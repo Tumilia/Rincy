@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Rincy</title>
-<link rel="stylesheet" href="/style.css?v=1.6.2">
+<link rel="stylesheet" href="/style.css?v=1.7.0">
 </head>
 <body>
 <div class="app" id="app">
@@ -307,6 +307,26 @@
   <div class="sett-section" data-zone="theme">
     <div class="sett-title" data-i18n="settings.color_set">颜色集</div>
     <div class="cset-row" id="cset-row"></div>
+    <div class="cset-editor" id="cset-editor">
+      <div class="cset-editor-head">
+        <span id="cset-editor-title">新建颜色集</span>
+      </div>
+      <input type="text" class="field" id="cset-name-input" placeholder="名称" maxlength="24">
+      <div class="cset-vars">
+        <label>背景<input type="color" id="cset-bg-base"></label>
+        <label>面板<input type="color" id="cset-bg-panel"></label>
+        <label>主要文本<input type="color" id="cset-label-primary"></label>
+        <label>次要文本<input type="color" id="cset-label-secondary"></label>
+        <label>辅助文本<input type="color" id="cset-label-tertiary"></label>
+        <label>浅边框<input type="color" id="cset-border-light"></label>
+        <label>深边框<input type="color" id="cset-border-medium"></label>
+        <label>主色<input type="color" id="cset-accent"></label>
+      </div>
+      <div class="dialog-btns">
+        <button class="pill-btn" id="cset-cancel" data-i18n="theme.custom_cancel">取消</button>
+        <button class="pill-btn primary" id="cset-save" data-i18n="theme.custom_save">保存</button>
+      </div>
+    </div>
     <div class="field-tip" data-i18n="settings.color_set_tip">颜色集决定背景、文本、边框、主色等全部颜色；下方 CSS 主题负责框样式与布局，两者叠加生效。</div>
     <label class="switch-row"><input type="checkbox" id="theme-custom-chec"> <span data-i18n="theme.custom">自定义主色</span></label>
     <input type="color" class="theme-custom-input" id="theme-custom-input" value="#544d4c">
@@ -406,6 +426,6 @@ setTimeout(function () {
   if (miss.length) window.__bootErr('浏览器内核缺少能力：' + miss.join(', ') + '。WebView 版本过旧，请更新「系统 WebView」或系统。');
 }, 300);
 </script>
-<script src="/app.js?v=1.6.2"></script>
+<script src="/app.js?v=1.7.0"></script>
 </body>
 </html>

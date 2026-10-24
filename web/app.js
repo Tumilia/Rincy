@@ -601,9 +601,16 @@ const DEFAULT_SET = 'rin-warmgray-light';
 // 旧预设色板的颜色保留为"自定义主色"，迁移时不丢
 const LEGACY_ACCENTS = { default: '#6366f1', ocean: '#0ea5e9', forest: '#10b981', sunset: '#f59e0b', rose: '#ec4899', warmgray: '#544d4c' };
 
+function findColorSet(id) {
+  if (COLOR_SETS[id]) return COLOR_SETS[id];
+  const customs = (state.settings && state.settings.theme && state.settings.theme.custom_sets) || [];
+  const hit = customs.find((c) => c && c.id === id);
+  return hit ? { name: hit.name, vars: hit.vars } : null;
+}
+
 function applyTheme(theme) {
   const th = theme || {};
-  const set = COLOR_SETS[th.set] || COLOR_SETS[DEFAULT_SET];
+  const set = findColorSet(th.set) || COLOR_SETS[DEFAULT_SET];
   const vars = { ...set.vars };
   // 自定义主色：只覆盖 accent，其余颜色仍来自颜色集
   if (th.accent) vars['--accent'] = th.accent;
@@ -707,30 +714,111 @@ function renderSettingsDialog() {
   renderModelList();
 }
 
+function csetCard(cs, id, active, isCustom) {
+  const card = document.createElement('button');
+  card.className = 'cset-card' + (active ? ' active' : '');
+  const ball = document.createElement('span');
+  ball.className = 'cset-ball';
+  ball.style.background = 'linear-gradient(135deg, ' + cs.vars['--bg-base'] + ' 49%, ' + cs.vars['--accent'] + ' 51%)';
+  ball.style.borderColor = cs.vars['--border-medium'];
+  const label = document.createElement('span');
+  label.className = 'cset-name';
+  label.textContent = (isCustom ? cs.name : (t('theme.set.' + id) || cs.name));
+  card.append(ball, label);
+  card.addEventListener('click', () => saveTheme({ set: id }));
+  if (isCustom) {
+    const edit = document.createElement('span');
+    edit.className = 'cset-act';
+    edit.textContent = '✎';
+    edit.title = t('theme.custom_edit');
+    edit.addEventListener('click', (e) => { e.stopPropagation(); openCsetEditor(cs); });
+    const del = document.createElement('span');
+    del.className = 'cset-act';
+    del.textContent = '✕';
+    del.title = t('theme.custom_del');
+    del.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const th = (state.settings && state.settings.theme) || {};
+      const rest = (th.custom_sets || []).filter((c) => c.id !== id);
+      const patch = { custom_sets: rest };
+      if (th.set === id) patch.set = DEFAULT_SET;
+      saveTheme(patch);
+    });
+    card.append(edit, del);
+  }
+  return card;
+}
+
 function renderThemeUI() {
   // 局部变量叫 th，绝不叫 t——全局 t() 是翻译函数，遮蔽它就是 't is not a function'
   const th = (state.settings && state.settings.theme) || {};
-  // 颜色集卡片：色块预览 = 该集的面板色+主色双色球
+  // 颜色集卡片：内置 + 自定义 + 新建入口；色块预览 = 该集的面板色+主色双色球
   const row = $('#cset-row');
   row.innerHTML = '';
   for (const id of Object.keys(COLOR_SETS)) {
-    const cs = COLOR_SETS[id];
-    const card = document.createElement('button');
-    card.className = 'cset-card' + (th.set === id ? ' active' : '');
-    const ball = document.createElement('span');
-    ball.className = 'cset-ball';
-    ball.style.background = 'linear-gradient(135deg, ' + cs.vars['--bg-base'] + ' 49%, ' + cs.vars['--accent'] + ' 51%)';
-    ball.style.borderColor = cs.vars['--border-medium'];
-    const label = document.createElement('span');
-    label.className = 'cset-name';
-    label.textContent = t('theme.set.' + id) || cs.name;
-    card.append(ball, label);
-    card.addEventListener('click', () => saveTheme({ set: id }));
-    row.append(card);
+    row.append(csetCard(COLOR_SETS[id], id, th.set === id, false));
   }
+  for (const cs of th.custom_sets || []) {
+    row.append(csetCard(cs, cs.id, th.set === cs.id, true));
+  }
+  // 新建颜色集入口卡
+  const add = document.createElement('button');
+  add.className = 'cset-card cset-add';
+  add.textContent = '＋ ' + t('theme.custom_new');
+  add.addEventListener('click', () => openCsetEditor(null));
+  row.append(add);
   const custom = !!(th.accent);
   $('#theme-custom-chec').checked = custom;
-  $('#theme-custom-input').value = th.accent || COLOR_SETS[th.set || DEFAULT_SET].vars['--accent'];
+  const cur = findColorSet(th.set) || COLOR_SETS[DEFAULT_SET];
+  $('#theme-custom-input').value = th.accent || cur.vars['--accent'];
+}
+
+// ── 自定义颜色集编辑器（新建 / 编辑复用同一面板）
+const COLOR_VAR_LABELS = [
+  ['--bg-base', 'theme.var.bg'], ['--bg-panel', 'theme.var.panel'],
+  ['--label-primary', 'theme.var.label1'], ['--label-secondary', 'theme.var.label2'],
+  ['--label-tertiary', 'theme.var.label3'], ['--border-light', 'theme.var.border1'],
+  ['--border-medium', 'theme.var.border2'], ['--accent', 'theme.var.accent'],
+];
+let editingCsetId = null;
+
+function openCsetEditor(cs) {
+  editingCsetId = cs ? cs.id : null;
+  $('#cset-name-input').value = cs ? cs.name : '';
+  for (const [k] of COLOR_VAR_LABELS) {
+    const input = $('#cset-' + k.slice(2));
+    if (input) input.value = (cs && cs.vars[k]) || '#888888';
+  }
+  $('#cset-editor').classList.add('open');
+  $('#cset-editor-title').textContent = cs ? t('theme.custom_edit') : t('theme.custom_new');
+}
+
+function closeCsetEditor() {
+  $('#cset-editor').classList.remove('open');
+  editingCsetId = null;
+}
+
+function saveCsetEditor() {
+  const name = ($('#cset-name-input').value || '').trim() || t('theme.custom_name');
+  const vars = {};
+  for (const [k] of COLOR_VAR_LABELS) {
+    const input = $('#cset-' + k.slice(2));
+    vars[k] = input && input.value ? input.value : '#888888';
+  }
+  const th = (state.settings && state.settings.theme) || {};
+  const list = [...(th.custom_sets || [])];
+  let setTo = th.set;
+  if (editingCsetId) {
+    const i = list.findIndex((c) => c.id === editingCsetId);
+    if (i >= 0) list[i] = { ...list[i], name, vars }; else list.push({ id: editingCsetId, name, vars });
+    if (th.set === editingCsetId) setTo = editingCsetId;
+  } else {
+    const id = 'c' + Date.now().toString(36);
+    list.push({ id, name, vars });
+    setTo = id;
+  }
+  saveTheme({ custom_sets: list, set: setTo });
+  closeCsetEditor();
 }
 
 function saveTheme(patch) {
@@ -989,6 +1077,9 @@ function showSettingsZone(zone) {
 }
 
 function bindSettingsDialog() {
+  // 主题：自定义颜色集编辑器
+  $('#cset-save').addEventListener('click', saveCsetEditor);
+  $('#cset-cancel').addEventListener('click', closeCsetEditor);
   // 主题：自定义主色（只覆盖当前颜色集的 accent）
   $('#theme-custom-chec').addEventListener('change', () => {
     if ($('#theme-custom-chec').checked) {

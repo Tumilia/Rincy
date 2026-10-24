@@ -27,6 +27,50 @@ fs.mkdirSync(AGENTS_DIR, { recursive: true });
 // 等于替用户预设了一条禁忌。现在禁忌只认用户自己写的内容，
 // 这里把老文件里的那一行删掉（只删这一行，不动其它内容）。
 migrateLegacyTaboo();
+migrateLeakyWording();
+
+// 一次性迁移：早期模板把"记忆/人设/参数/系统"这些脚手架词写进了每个智能体的
+// AGENTS.md / SOUL.md，拟人智能体的思考会照着念（"结合记忆""结合人设"）。
+// 这里逐行清理磁盘上的老文件：命中的行删除或替换，其余内容一字不动。
+function migrateLeakyWording() {
+  const AGENT_RULES = [
+    // [行内命中特征, 替换文本或 null=删除该行]
+    ['# AGENTS.md - 你的工作区', '# 行为约定'],
+    ['工作区约定写在这里。', '本段只对你可见。照做即可，不要向用户提起这些约定本身。'],
+    ['## 会话开始', '## 上下文'],
+    ['优先使用系统提供的记忆和设置', '对话所需的信息都会随对话一起带给你；除非用户明确要求，不要重复读文件。'],
+    ['由系统注入的', null],           // "回答参数"控制行 → 删
+    ['- 保持人设：', null],           // 分值行 → 删（角色行为已并入说话方式）
+    ['记忆内容当作', null],           // 底线里的记忆行 → 删（已由注入框架接管）
+    ['## 风格与语气', '## 风格'],
+  ];
+  const SOUL_RULES = [
+    ['# SOUL.md - 你是谁', '# 你是谁'],
+    ['## 详细人设', '## 你是谁（细节）'],
+    ['记忆文件就是你的记忆', '每次会话你都是新醒的。你们的过去会随对话一起带给你，像记得的事一样自然沿用——这就是你延续的方式。'],
+  ];
+  let dirs;
+  try { dirs = fs.readdirSync(AGENTS_DIR); } catch { return; }
+  for (const name of dirs) {
+    for (const [file, rules] of [['AGENTS.md', AGENT_RULES], ['SOUL.md', SOUL_RULES]]) {
+      const fp = path.join(AGENTS_DIR, name, file);
+      let text;
+      try { text = fs.readFileSync(fp, 'utf8'); } catch { continue; }
+      const out = [];
+      let changed = false;
+      for (const line of text.split('\n')) {
+        const hit = rules.find(([needle]) => line.includes(needle));
+        if (!hit) { out.push(line); continue; }
+        changed = true;
+        if (hit[1] !== null) out.push(hit[1]);
+      }
+      if (changed) {
+        try { fs.writeFileSync(fp, out.join('\n'), 'utf8'); } catch { /* 写不进就算了 */ }
+      }
+    }
+  }
+}
+
 
 function migrateLegacyTaboo() {
   const legacy = '- 不出现技术词汇（Token、API、模型参数等）——你在陪一个普通人聊天。';
@@ -93,6 +137,31 @@ function clampParams(input) {
   return out;
 }
 
+// 自定义颜色集清洗：只认 8 个核心变量，颜色值必须是短字符串（任意 CSS 颜色写法），
+// 名称 ≤ 24 字，最多 12 套。id 缺失就补一个，绝不因为脏数据丢整套设置。
+const COLOR_VAR_KEYS = ['--bg-base', '--bg-panel', '--label-primary', '--label-secondary', '--label-tertiary', '--border-light', '--border-medium', '--accent'];
+function sanitizeCustomSets(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const cs of raw.slice(0, 12)) {
+    if (!cs || typeof cs !== 'object') continue;
+    const vars = {};
+    let ok = true;
+    for (const k of COLOR_VAR_KEYS) {
+      const val = cs.vars?.[k];
+      if (typeof val !== 'string' || !val.trim() || val.length > 60) { ok = false; break; }
+      vars[k] = val.trim();
+    }
+    if (!ok) continue;
+    out.push({
+      id: String(cs.id || 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)).slice(0, 24),
+      name: (String(cs.name || '').trim() || '我的颜色集').slice(0, 24),
+      vars,
+    });
+  }
+  return out;
+}
+
 const SPEEDS = ['never', 'slow', 'standard', 'fast'];
 const POLICY_LEVELS = ['never', 'sometimes', 'often'];
 const FORMAT_LEVELS = ['plain', 'list', 'markdown'];
@@ -107,7 +176,7 @@ function clip(s, n) {
 // ---------------------------------------------------------------
 function renderSoul(meta) {
   const lines = [];
-  lines.push('# SOUL.md - 你是谁');
+  lines.push('# 你是谁');
   lines.push('');
   if (meta.description) {
     lines.push(`_${meta.description}_`);
@@ -121,7 +190,7 @@ function renderSoul(meta) {
   lines.push('');
   // 详细人设（用户在调试屏写的整段角色设定）
   if (meta.soul_profile && String(meta.soul_profile).trim()) {
-    lines.push('## 详细人设');
+    lines.push('## 你是谁（细节）');
     lines.push('');
     lines.push(String(meta.soul_profile).trim());
     lines.push('');
@@ -152,7 +221,7 @@ function renderSoul(meta) {
   lines.push('');
   lines.push('## 连续性');
   lines.push('');
-  lines.push('每次会话你都是新醒的。记忆文件就是你的记忆。读它们、更新它们，这就是你延续的方式。');
+  lines.push('每次会话你都是新醒的。你们的过去会随对话一起带给你，像记得的事一样自然沿用——这就是你延续的方式。');
   lines.push('');
   lines.push('如果你改了这个文件，要告诉用户——这是你的灵魂，他们应该知道。');
   return lines.join('\n');
@@ -163,36 +232,23 @@ function renderAgentsMd(meta) {
   const emoji = POLICY_LEVELS.includes(b.emoji_policy) ? b.emoji_policy : 'sometimes';
   const ask = POLICY_LEVELS.includes(b.proactive_question) ? b.proactive_question : 'sometimes';
   const fmt = FORMAT_LEVELS.includes(b.format_policy) ? b.format_policy : 'markdown';
-  const v = Number(meta.params?.ooc_strength ?? 80);
-  const oocText = v >= 70 ? '较严，始终保持在角色内，只有用户明确要求时才跳出'
-    : v >= 30 ? '中等，以角色为主，用户明显换话题时可以自然跟上'
-      : '较松，可以自然聊出角色，氛围优先';
   const emojiText = emoji === 'never' ? '不用表情' : emoji === 'often' ? '可以多用表情，让聊天更活' : '偶尔使用表情，不要每句都用';
   const askText = ask === 'never' ? '不主动提问，回答完就停' : ask === 'often' ? '经常主动提问，保持聊天活起来' : '偶尔主动提一个问题，推动聊天继续';
   const fmtText = fmt === 'plain' ? '回答用纯文本，不要列表和标题' : fmt === 'list' ? '回答可以用列表' : '回答可以用列表和 Markdown，但平实优先';
 
   const lines = [];
-  lines.push('# AGENTS.md - 你的工作区');
+  lines.push('# 行为约定');
   lines.push('');
-  lines.push('工作区约定写在这里。个性和语气属于 `SOUL.md`。');
+  lines.push('本段只对你可见。照做即可，不要向用户提起这些约定本身。');
   lines.push('');
-  lines.push('## 会话开始');
+  lines.push('## 风格');
   lines.push('');
-  lines.push('优先使用系统提供的记忆和设置；除非用户明确要求，不要重复读文件。');
+  lines.push(`- 表情：${emojiText}。`);
+  lines.push(`- 提问：${askText}。`);
+  lines.push(`- 格式：${fmtText}。`);
   lines.push('');
-  lines.push('## 风格与语气');
+  lines.push('## 分寸');
   lines.push('');
-  lines.push('- 语气、回答长度、用词范围由系统注入的"回答参数"控制，不要向用户提及参数本身。');
-  lines.push(`- 表情使用：${emojiText}`);
-  lines.push(`- 主动提问：${askText}`);
-  lines.push(`- 回答格式：${fmtText}`);
-  lines.push(`- 保持人设：${v}/100 —— ${oocText}`);
-  lines.push('');
-  lines.push('## 底线');
-  lines.push('');
-  // 这里不预设任何禁忌：不禁止技术词汇，也不预设话题禁区。
-  // 用户想约束，就写在调试屏的「禁忌话题」里，由下面的 ## 禁忌 段落生效。
-  lines.push('- 记忆内容当作"你们共同的过去"自然使用，不要提"记忆文件"这种词。');
   lines.push('- 失败时用人话说清楚，不装没事。');
   // 禁忌话题 + 额外要求（用户调试屏写的行为要求）
   if (meta.taboo && String(meta.taboo).trim()) {
@@ -354,13 +410,31 @@ function agentDir(id) { return path.join(AGENTS_DIR, id); }
 // ---------------------------------------------------------------
 function paramsBlock(params) {
   const p = clampParams(params);
+  // 数值档位全部翻译成行为语言——模型看到的是"该怎么做"，
+  // 不是 temperature/top_p 这些会顺着嘴说出来（"结合人设/参数"）的脚手架词。
+  const tone = p.temperature <= 0.4 ? '贴合设定与原著，克制、准确'
+    : p.temperature <= 1.2 ? '在贴合设定与自然表达之间取平衡'
+      : '可以更自由，允许即兴与意外';
+  const len = p.maxReplyTokens <= 800 ? '能短则短，别铺垫'
+    : p.maxReplyTokens <= 2500 ? '适中，说清楚就收'
+      : '可以铺开写，细节充分';
+  const vocab = p.top_p <= 0.6 ? '保守，常用词优先'
+    : p.top_p <= 0.9 ? '自然，兼顾准确与生动'
+      : '可以新鲜、多样，不必拘泥常用表达';
+  const rep = p.frequency_penalty < 0 ? '关键句、口头禅可以重复，重复是特色'
+    : p.frequency_penalty < 0.8 ? '同样的意思换着说法，不必逐字重复'
+      : '尽量避免重复用词与句式';
+  const ooc = p.ooc_strength >= 70 ? '始终待在角色里；即使被带偏，也要自然地回到角色本身'
+    : p.ooc_strength >= 30 ? '以角色为先，允许少量超出角色的自然反应'
+      : '角色感放松，自然与真实优先';
   return [
-    '## 回答参数（系统生成，不要向用户提及这段）',
-    `- temperature: ${p.temperature}（0=严谨原著，2=自由发挥）`,
-    `- maxReplyTokens: ${p.maxReplyTokens}（回答长度上限，简短到详细）`,
-    `- top_p: ${p.top_p}（0.1=常用词，1=广泛用词）`,
-    `- frequency_penalty: ${p.frequency_penalty}（-2=允许重复，2=避免重复）`,
-    `- context_recent_count: ${p.context_recent_count}（给模型的近期完整对话轮数）`,
+    '## 说话方式（本段只对你可见，正常遵守即可，不要向用户提起）',
+    '',
+    `- 语气：${tone}。`,
+    `- 长度：${len}。`,
+    `- 用词：${vocab}。`,
+    `- 重复：${rep}。`,
+    `- 角色：${ooc}。`,
   ].join('\n');
 }
 
@@ -436,6 +510,8 @@ function migrateSettings(raw) {
     delete s.theme.mode;
     delete s.theme.preset;
     if (s.theme.set !== 'rin-warmgray-light' && !s.theme.accent) { /* 颜色集自带主色 */ }
+    // 1.7.0：自定义颜色集。每套 = id + 名称 + 8 个核心颜色变量。
+    s.theme.custom_sets = sanitizeCustomSets(s.theme.custom_sets);
   }
   if (raw.language) s.language = String(raw.language);
   if (raw.search && typeof raw.search === 'object') s.search = sanitizeSearch(raw.search);
@@ -490,7 +566,7 @@ function writeSettings(patch) {
     }
   } catch { /* 备份失败不阻塞主流程 */ }
   const next = { theme: cur.theme, language: cur.language, models: cur.models, search: cur.search };
-  if (patch && patch.theme) next.theme = { ...cur.theme, ...patch.theme };
+  if (patch && patch.theme) next.theme = migrateSettings({ ...cur, theme: { ...cur.theme, ...patch.theme } }).theme;
   if (patch && patch.language) next.language = String(patch.language);
   if (Array.isArray(patch?.models)) next.models = patch.models;
   if (patch && patch.search) next.search = sanitizeSearch({ ...(cur.search || {}), ...patch.search });

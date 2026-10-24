@@ -432,6 +432,16 @@ dialog.wide-dialog { max-width: 480px; width: 92%; }
 .cset-card.active { border-color: var(--accent); background: var(--bg-panel); }
 .cset-ball { width: 22px; height: 22px; border-radius: 999px; border: 1px solid; flex: 0 0 auto; }
 .cset-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cset-act { flex: 0 0 auto; opacity: .6; padding: 0 2px; }
+.cset-act:hover { opacity: 1; }
+.cset-add { justify-content: center; border-style: dashed; opacity: .8; }
+.cset-editor { display: none; border: 1px solid var(--border-medium); border-radius: var(--radius-panel); padding: 10px; margin-bottom: 10px; }
+.cset-editor.open { display: block; }
+.cset-editor-head { font-size: var(--font-small); color: var(--label-secondary); margin-bottom: 8px; }
+.cset-editor .field { width: 100%; margin-bottom: 8px; box-sizing: border-box; }
+.cset-vars { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-bottom: 8px; }
+.cset-vars label { display: flex; align-items: center; gap: 6px; font-size: var(--font-small); color: var(--label-secondary); }
+.cset-vars input[type="color"] { width: 34px; height: 26px; border: none; background: none; padding: 0; }
 .sett-tab {
   flex: 1; height: 32px; border: 1px solid var(--border-medium); border-radius: 999px;
   background: transparent; color: var(--label-secondary); font-size: var(--font-small);

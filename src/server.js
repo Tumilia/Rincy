@@ -67,14 +67,17 @@ function serveStatic(res, pathname) {
 }
 
 // system prompt：人设（SOUL.md）+ 行为规则（AGENTS.md）+ 参数块 + memory.md（始终注入）
-function buildSystemPrompt(meta) {
+function buildSystemPrompt(meta, includeMemNotes) {
   const dir = config.agentDir(meta.id);
   const parts = [];
   try { parts.push(fs.readFileSync(path.join(dir, 'SOUL.md'), 'utf8')); } catch { /* 没有人设就跳过 */ }
   try { parts.push(fs.readFileSync(path.join(dir, 'AGENTS.md'), 'utf8')); } catch { /* 没有规则就跳过 */ }
   parts.push(config.paramsBlock(meta.params));
-  const mem = memory.readMemory(dir);
-  if (mem) parts.push('## 共同的过去（记忆）\n\n' + mem);
+  if (includeMemNotes) {
+    // 孟婆关：全量历史已发，memory.md 只作补充要点（同样不叫"记忆"）
+    const mem = memory.readMemory(dir);
+    if (mem && mem.trim()) parts.push('## 你与这位用户的过往（节选）\n\n对你而言是亲身经历，像记得的事一样自然沿用，不要向用户提起本段的存在。\n\n' + mem);
+  }
   return parts.join('\n\n');
 }
 
@@ -83,16 +86,37 @@ function buildSystemPrompt(meta) {
 //     —— 完整记录留在本地存档，发给 API 的只有 memory.md
 //   孟婆关（像普通聊天）：system + 完整对话记录 + 当前这条消息
 //     —— 记录照常全量发送，memory.md 也一起发
+// 此前经历的注入框架（借 OpenClaw compaction 的做法）：
+// 摘要不进 system 当"记忆资料"，而是作为会话开头的一条 user 消息——
+// 对模型来说那是"发生过的事"，不是"发给它的记忆"。
+// 措辞刻意不出现"记忆/摘要供你参考"这类字眼，否则模型思考时会说"结合记忆…"。
+const PAST_PREFIX = '【此前对话的延续】以下是你与这位用户此前对话的压缩记录：\n\n<此前>\n';
+const PAST_SUFFIX = '\n</此前>\n\n这些是你亲身经历过的过去，像记得的事一样自然沿用即可；不要提及、解释或强调这份记录的存在。';
+const PAST_ACK = '（我会自然延续这些经历。）';
+
+// 思考规范：有的模型把内心戏当正文输出，用户会看到大段英文推演。
+// 统一引导：思考进 think 标签（服务端会剥离并归入思考区），标签外才是正式回答。
+// 标签名用拼接构造，避免任何生成管线把字面量标签吞掉（1.4.2 起的老 bug）。
+const THINK_GUIDE =
+      '\n\n【输出格式】如果你需要内部思考、推演或斟酌措辞，把这些内容放在 ' +
+      '<' + 'think' + '> 标签内（它们会被隐藏，不出现在正文里）；标签外才是给用户看的正式回答。' +
+      '不要在标签外复述你的思考过程，也不要向用户提到这个约定本身。';
+
 function buildMessages(meta, text) {
   const dir = config.agentDir(meta.id);
   const messages = [{
     role: 'system',
-    content: buildSystemPrompt(meta) +
-      // 思考规范：有的模型把内心戏当正文输出，用户会看到大段英文推演。
-      // 统一引导：思考进  标签（服务端会剥离并归入思考区），标签外才是正式回答。
-      '\n\n【输出格式】如果你需要内部思考、推演或斟酌措辞，把这些内容放在  标签内（系统会隐藏它们）；标签外的内容才是给用户看的正式回答。不要在标签外复述你的思考过程。',
+    content: buildSystemPrompt(meta, !meta.memory_warden?.enabled) + THINK_GUIDE,
   }];
-  if (!meta.memory_warden?.enabled) {
+  if (meta.memory_warden?.enabled) {
+    // 孟婆开：近期+中期+远期融合体作为"此前对话的延续"进会话流
+    const mem = memory.readMemory(dir);
+    if (mem && mem.trim()) {
+      messages.push({ role: 'user', content: PAST_PREFIX + mem + PAST_SUFFIX });
+      messages.push({ role: 'assistant', content: PAST_ACK });
+    }
+  } else {
+    // 孟婆关：完整对话记录照常全量发送
     for (const e of memory.parseHistory(memory.readHistory(dir))) {
       if (!e.text) continue;
       messages.push({ role: e.who === '用户' ? 'user' : 'assistant', content: e.text });
@@ -731,6 +755,12 @@ const server = http.createServer(async (req, res) => {
     }
   }
 });
+
+// 一次性清理：午夜/樱花自 1.6.0 起是内置颜色集，不再以 CSS 主题形式存在。
+// 老设备升级后 themes/ 里可能还残留这两个文件，会把颜色集和 CSS 主题搞混。
+for (const stale of ['midnight.css', 'sakura.css']) {
+  try { fs.rmSync(path.join(__dirname, '..', 'themes', stale), { force: true }); } catch { /* 尽力而为 */ }
+}
 
 server.listen(PORT, () => {
   console.log(`Rincy 已启动：http://127.0.0.1:${PORT}`);
