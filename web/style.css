@@ -26,6 +26,8 @@
   --font-small: clamp(12px, 0.85vw, 14px);
   --line-small: clamp(18px, 1.4vw, 22px);
   --font-title: clamp(17px, 1.4vw, 20px);
+  /* 字体族：CSS 主题（如 serif）通过覆盖这个变量换字体；颜色集管颜色，这里管字 */
+  --font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
   /* 布局宽度：随屏幕缩放，限制最小和最大 */
   --menu-w-collapsed: clamp(48px, 5vw, 64px);
   --menu-w-expanded: clamp(200px, 18vw, 260px);
@@ -36,7 +38,7 @@
 /* 整页永远不滚：滚动只发生在菜单列表 / 消息区 / 调试区内部 */
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 body {
-  font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: var(--font-family);
   font-size: var(--font-base); line-height: var(--line-base);
   color: var(--label-primary); background: var(--bg-base);
 }

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Rincy</title>
-<link rel="stylesheet" href="/style.css?v=1.7.2">
+<link rel="stylesheet" href="/style.css?v=1.7.3">
 </head>
 <body>
 <div class="app" id="app">
@@ -347,7 +347,7 @@
     <div style="margin-top:8px;">
       <button class="pill-btn small ghost" id="btn-import-theme" data-i18n="settings.import_theme">导入 .css 主题</button>
     </div>
-    <input type="file" id="import-theme-file" accept=".css,text/css" style="display:none;">
+    <input type="file" id="import-theme-file" accept="*/*" style="display:none;">
   </div>
   <div class="sett-section" data-zone="models">
     <div class="sett-title" data-i18n="settings.models">模型库</div>
@@ -362,7 +362,7 @@
     <div class="sett-title" data-i18n="settings.search_header">搜索引擎（联网搜索用哪个）</div>
     <div id="engine-list"></div>
     <button class="pill-btn" id="btn-add-engine" data-i18n="settings.add_engine">＋ 添加搜索引擎</button>
-    <input type="file" id="import-agents-file" accept=".tar" style="display:none;">
+    <input type="file" id="import-agents-file" accept="*/*" style="display:none;">
   </div>
   <div class="dialog-btns">
     <span class="sett-version" id="app-version"></span>
@@ -426,6 +426,6 @@ setTimeout(function () {
   if (miss.length) window.__bootErr('浏览器内核缺少能力：' + miss.join(', ') + '。WebView 版本过旧，请更新「系统 WebView」或系统。');
 }, 300);
 </script>
-<script src="/app.js?v=1.7.2"></script>
+<script src="/app.js?v=1.7.3"></script>
 </body>
 </html>
