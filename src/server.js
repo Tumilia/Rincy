@@ -507,7 +507,12 @@ const server = http.createServer(async (req, res) => {
         // 从 URL 解析 agentId（支持单个智能体导出）
         const urlObj = new URL(req.url, 'http://127.0.0.1');
         const agentId = urlObj.searchParams.get('agentId');
-        const fname = agentId ? 'rincy-agent-' + agentId + '-' + new Date().toISOString().slice(0, 10) + '.tar' : 'rincy-agents-' + new Date().toISOString().slice(0, 10) + '.tar';
+        // 文件名带秒级时间戳：同一天多次导出绝不互相覆盖。
+      // 事故背景：用户先导出全部智能体做备份，卸载重装后误按导出——
+      // 空数据生成了同名文件，把好备份顶掉了（1.7.3 实测事故）。
+      const ts = new Date();
+      const stamp = ts.toISOString().slice(0, 10) + '-' + String(ts.getHours()).padStart(2, '0') + String(ts.getMinutes()).padStart(2, '0') + String(ts.getSeconds()).padStart(2, '0');
+      const fname = agentId ? 'rincy-agent-' + agentId + '-' + stamp + '.tar' : 'rincy-agents-' + stamp + '.tar';
         const buf = await config.exportAgents(agentId || null);
         res.writeHead(200, {
           'Content-Type': 'application/x-tar',
@@ -756,6 +761,30 @@ const server = http.createServer(async (req, res) => {
     }
   }
 });
+
+// 启动自动快照：agents/ 非空时把全部智能体打包进 data/.autosave/，
+// 滚动保留最近两份（agents-autosave.tar + agents-autosave.prev.tar）。
+// 这是最后一道保险：误清空/误导出/误删单个智能体，应用内永远有
+// 最近两次启动时的完整快照（人设/对话/记忆全在）。卸载仍会丢——
+// 所以重要时刻仍应手动导出 tar。
+(async () => {
+  try {
+    const agentsList = fs.existsSync(config.AGENTS_DIR) ? fs.readdirSync(config.AGENTS_DIR).filter((d) => {
+      try { return fs.statSync(path.join(config.AGENTS_DIR, d)).isDirectory(); } catch { return false; }
+    }) : [];
+    if (!agentsList.length) return;
+    const snapDir = path.join(config.DATA_DIR, '.autosave');
+    fs.mkdirSync(snapDir, { recursive: true });
+    const cur = path.join(snapDir, 'agents-autosave.tar');
+    const prev = path.join(snapDir, 'agents-autosave.prev.tar');
+    try { if (fs.existsSync(cur)) fs.copyFileSync(cur, prev); } catch { /* 保留失败不阻塞 */ }
+    const buf = await config.exportAgents(null);
+    const tmp = cur + '.writing';
+    fs.writeFileSync(tmp, buf);
+    fs.renameSync(tmp, cur);
+    console.log('[autosave] 智能体快照已更新（' + agentsList.length + ' 个）');
+  } catch (e) { console.error('[autosave] 快照失败（不阻塞启动）：', e.message); }
+})();
 
 // 一次性清理：午夜/樱花自 1.6.0 起是内置颜色集，不再以 CSS 主题形式存在。
 // 老设备升级后 themes/ 里可能还残留这两个文件，会把颜色集和 CSS 主题搞混。
