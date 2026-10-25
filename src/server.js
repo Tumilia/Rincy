@@ -90,9 +90,11 @@ function buildSystemPrompt(meta, includeMemNotes) {
 // 摘要不进 system 当"记忆资料"，而是作为会话开头的一条 user 消息——
 // 对模型来说那是"发生过的事"，不是"发给它的记忆"。
 // 措辞刻意不出现"记忆/摘要供你参考"这类字眼，否则模型思考时会说"结合记忆…"。
-const PAST_PREFIX = '【此前对话的延续】以下是你与这位用户此前对话的压缩记录：\n\n<此前>\n';
-const PAST_SUFFIX = '\n</此前>\n\n这些是你亲身经历过的过去，像记得的事一样自然沿用即可；不要提及、解释或强调这份记录的存在。';
-const PAST_ACK = '（我会自然延续这些经历。）';
+// 借 OpenClaw 的纪律：摘要消息是纯数据——只有描述性包装，没有任何行为指令
+// （行为只放 system）。早期版本在这里堆过"不要提及/不要解释"式否定句，
+// 弱模型会盯着否定句钻牛角尖，产出自我指涉的雪崩文本（1.7.0 实测翻车）。
+const PAST_PREFIX = '【此前对话的延续】以下是你与这位用户此前对话的延续记录：\n\n<此前>\n';
+const PAST_SUFFIX = '\n</此前>';
 
 // 思考规范：有的模型把内心戏当正文输出，用户会看到大段英文推演。
 // 统一引导：思考进 think 标签（服务端会剥离并归入思考区），标签外才是正式回答。
@@ -113,7 +115,6 @@ function buildMessages(meta, text) {
     const mem = memory.readMemory(dir);
     if (mem && mem.trim()) {
       messages.push({ role: 'user', content: PAST_PREFIX + mem + PAST_SUFFIX });
-      messages.push({ role: 'assistant', content: PAST_ACK });
     }
   } else {
     // 孟婆关：完整对话记录照常全量发送
