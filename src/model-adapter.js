@@ -4,15 +4,16 @@
 // 失败抛人话错误，由 server 发到流里——不吞消息。
 'use strict';
 
-// 拼出 OpenAI 兼容的 chat/completions 端点。容忍 baseUrl 带不带 /v1，甚至直接就是完整端点：
-//   .../v1/chat/completions  → 原样
-//   .../v1                  → 拼 /chat/completions
+// 拼出 OpenAI 兼容的 chat/completions 端点。容忍各种 baseUrl 写法：
+//   .../v1/chat/completions → 原样（用户已给完整端点）
+//   .../v1、.../v4、.../api/paas/v4、.../v1beta → 拼 /chat/completions
+//     （一些平台如 z.ai 用 /v4，Gemini 兼容层用 /v1beta——版本段不局限于 1）
 //   ...（如 api.openai.com）→ 拼 /v1/chat/completions
 function chatEndpoint(baseUrl) {
   const b = String(baseUrl || '').trim().replace(/\/+$/, '');
   if (!b) return '';
   if (/\/chat\/completions$/i.test(b)) return b;
-  if (/\/v1$/i.test(b)) return `${b}/chat/completions`;
+  if (/\/v\d+[a-z]*$/i.test(b)) return `${b}/chat/completions`;
   return `${b}/v1/chat/completions`;
 }
 
