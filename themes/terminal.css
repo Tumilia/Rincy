@@ -2,9 +2,9 @@
    只管"形"与"字"：等宽字体、直角、无气泡圆角、字距与大小写强调。
    配上任意深色颜色集（如 midnight）效果最正。 */
 :root {
-  --font-base: 'JetBrains Mono', 'Cascadia Mono', Consolas, 'Courier New', monospace;
-  --font-small: 'JetBrains Mono', Consolas, monospace;
-  --font-title: 'JetBrains Mono', Consolas, monospace;
+  /* 字体族走 --font-family（1.7.3 引入的真正接口）；--font-* 是字号，
+     此前把字体栈塞进字号变量——字体不动、字号还失效，双输。 */
+  --font-family: 'JetBrains Mono', 'Cascadia Mono', Consolas, 'Courier New', monospace;
   --radius-bubble: 0px;
   --radius-button: 0px;
   --radius-panel: 0px;
