@@ -456,10 +456,9 @@ function normalizeSettings(raw) {
       css_name: typeof t.css_name === 'string' ? t.css_name : '',
       custom_sets: sanitizeCustomSets(t.custom_sets),
     };
-    // 颜色集必须是已知内置 id 或 c 开头的自定义 id；不是就回 Light
-    const BUILTIN = ['rin-warmgray-light', 'ink', 'midnight', 'sakura'];
-    const customIds = s.theme.custom_sets.map((x) => x.id);
-    if (!BUILTIN.includes(s.theme.set) && !customIds.includes(s.theme.set)) s.theme.set = 'rin-warmgray-light';
+    // 颜色集 id 不在服务端校验：唯一所有者是前端 COLOR_SETS（applyTheme 对
+    // 未知 id 自带回退）。服务端维护白名单=第二份知识，1.7.6 曾凭记忆写
+    // 白名单漏掉 rin-warmgray-dark，切深色被弹回浅色——教训就是这一刀。
   }
   if (raw.language) s.language = String(raw.language);
   if (raw.search && typeof raw.search === 'object') s.search = sanitizeSearch(raw.search);
