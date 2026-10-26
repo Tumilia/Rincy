@@ -1,5 +1,7 @@
 # Rincy
 
+[下载](https://github.com/MC2049/Rincy/releases) · [反馈](https://github.com/MC2049/Rincy/issues) · [讨论](https://github.com/MC2049/Rincy/discussions)
+
 **用你最顺手的方式，创建属于你的智能体。**
 
 Rincy 是 Rin AI 家族的第一款产品。
