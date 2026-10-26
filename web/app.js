@@ -1508,7 +1508,7 @@ async function send(opts = {}) {
         if (j.applied && j.applied.length) refreshAgents();
         if (regenerate) loadHistory(); // 重生成后重载：挂上 ‹ n/m › 版本切换器
       } else if (j.message) {
-        aiBubble.t.textContent = j.message; // 人话报错，不吞消息
+        aiBubble.t.textContent = cnNetHint(j.message); // 人话报错，不吞消息（CN 环境附可达性提示）
       }
     };
     for (;;) {
@@ -1536,7 +1536,7 @@ async function send(opts = {}) {
         aiBubble.t.textContent = t('chat.gave_up');
       }
     } else if (aiBubble) {
-      aiBubble.t.textContent = e.message; // 其余错误照常显示在气泡里
+      aiBubble.t.textContent = cnNetHint(e.message); // 其余错误照常显示在气泡里
     } else {
       alert(e.message);
     }
@@ -1559,6 +1559,17 @@ function stopChat() {
     return;
   }
   refreshChatUiState(); // 没有活跃流（历史卡死）：按钮立刻复位
+}
+
+// 中国大陆网络环境提示：仅系统地区为 zh 时显示（海外用户看到这句纯属噪音）。
+// 判定用 navigator.language（系统地区），不猜 IP 不猜时区。
+function isCnRegion() { return (navigator.language || '').toLowerCase().startsWith('zh'); }
+function cnNetHint(msg) {
+  if (!isCnRegion() || !msg) return msg;
+  const NET_LIKE = /网络|超时|timeout|ECONN|ENOTFOUND|fetch failed|Failed to fetch|NetworkError|getaddrinfo|连接失败|请求失败/i;
+  return NET_LIKE.test(String(msg))
+    ? msg + '\n\n（提示：若你在国内网络环境，部分海外接口可能无法直连——请使用国内可达的接口地址，在「设置 → 模型库」里改。）'
+    : msg;
 }
 
 // ---------- 分支智能体（duplicate/fork） ----------

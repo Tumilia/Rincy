@@ -16,6 +16,20 @@ function buildUrl(tpl, query) {
   return String(tpl).replace('%s', () => encodeURIComponent(query));
 }
 
+// 翻页：各引擎的"第 N 页"参数（模型在查询词行尾写 |2 即看第 2 页）。
+// 未列出的引擎不支持翻页——不猜参数，宁可不给也不给错。
+const PAGE_PARAMS = {
+  bing: { k: 'first', per: 10, off: 1 },      // first=11 → 第 2 页第 1 条
+  baidu: { k: 'pn', per: 10, off: 0 },        // pn=10 → 第 2 页
+  duckduckgo: { k: 's', per: 20, off: 0 },    // s=20 → 第 2 页
+};
+function withPage(url, parser, page) {
+  const spec = PAGE_PARAMS[parser];
+  if (!spec || !page || page < 2) return url;
+  const v = spec.off + (page - 1) * spec.per;
+  return url + (url.includes('?') ? '&' : '?') + spec.k + '=' + v;
+}
+
 const NAMED_ENTITIES = {
   nbsp: ' ', ensp: ' ', emsp: ' ', thinsp: ' ', zwj: '', zwnj: '',
   quot: '"', apos: "'", lt: '<', gt: '>', amp: '&',
@@ -180,7 +194,7 @@ async function fetchPage(url, ua, opts = {}) {
 async function search(query, engine, opts = {}) {
   query = String(query || '').trim().slice(0, 200);
   if (!query) throw new Error('查询词是空的');
-  const url = buildUrl(engine && engine.url_template, query);
+  const url = withPage(buildUrl(engine && engine.url_template, query), engine && engine.parser, opts.page);
   const { html } = await fetchPage(url, engine && engine.ua, opts);
   const fn = PARSER_FN[(engine && engine.parser) || 'bing'] || parseBing;
   const results = fn(html, opts.limit || 6);
@@ -209,8 +223,8 @@ async function openUrl(rawUrl, opts = {}) {
 }
 
 // 搜索结果 → 回填给模型的纯文本（有界：6 条 × 摘要 200 字）
-function formatResults(query, results) {
-  const lines = ['以下是「' + query + '」的实时搜索结果：'];
+function formatResults(query, results, page) {
+  const lines = ['以下是「' + query + '」的实时搜索结果' + (page > 1 ? '（第 ' + page + ' 页）' : '') + '：'];
   (results || []).forEach((r, i) => {
     lines.push('[' + (i + 1) + '] ' + r.title);
     lines.push('    ' + r.url);
@@ -228,7 +242,7 @@ function formatPage(page) {
 function protocolBlock() {
   return [
     '【联网能力】你可以联网，有两种方式：',
-    '① 搜索：输出语言标记为 search 的代码块，块内每行一个查询词（最多 2 行）：',
+    '① 搜索：输出语言标记为 search 的代码块，块内每行一个查询词（最多 2 行）。结果不够好时可以翻页：行尾加 |页码（如 `xxx |2` = 第 2 页，最高 |9），不写就是第 1 页：',
     '```search',
     '查询词',
     '```',
@@ -258,7 +272,15 @@ function extractBlockLines(text, tag, max) {
   return out;
 }
 
-const extractQueries = (text) => extractBlockLines(text, 'search', 2);
+// 查询词行 → {q, page}。行尾 |2 或 第2页 表示翻页（1-9），不写就是第 1 页
+const PAGE_SUFFIX = /(?:[|｜]\s*(\d{1,2})|第\s*(\d{1,2})\s*页)\s*$/;
+const extractQueries = (text) =>
+  extractBlockLines(text, 'search', 2).map((line) => {
+    const m = line.match(PAGE_SUFFIX);
+    if (!m) return { q: line, page: 1 };
+    const page = Math.min(9, Math.max(1, parseInt(m[1] || m[2], 10) || 1));
+    return { q: line.slice(0, m.index).trim(), page };
+  }).filter((x) => x.q);
 const extractUrls = (text) => extractBlockLines(text, 'open', 2);
 
 // 把 search/open 块从正文里剥掉（最终回答不允许残留块）
@@ -278,6 +300,6 @@ function activeEngine(settings) {
 }
 
 module.exports = {
-  DEFAULT_UA, PARSERS, PAGE_TEXT_LIMIT, buildUrl, search, openUrl,
+  DEFAULT_UA, PARSERS, PAGE_TEXT_LIMIT, buildUrl, withPage, search, openUrl,
   formatResults, formatPage, protocolBlock, extractQueries, extractUrls, stripBlocks, activeEngine,
 };

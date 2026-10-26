@@ -264,14 +264,14 @@ async function handleChat(req, res) {
       const wantsOpen = webOn ? websearch.extractUrls(roundFull) : [];
       if ((wantsSearch.length || wantsOpen.length) && extraMsgs.length / 2 < MAX_SEARCH_ROUNDS) {
         const found = [], fails = [];
-        for (const q of wantsSearch) {
-          note('\n🔎 ' + q + ' …');
+        for (const w of wantsSearch) {
+          note('\n🔎 ' + w.q + (w.page > 1 ? '（第 ' + w.page + ' 页）' : '') + ' …');
           try {
-            const results = await websearch.search(q, searchEngine, { signal: upstreamAbort.signal });
-            found.push(websearch.formatResults(q, results));
+            const results = await websearch.search(w.q, searchEngine, { signal: upstreamAbort.signal, page: w.page });
+            found.push(websearch.formatResults(w.q, results, w.page));
             note('（' + results.length + ' 条结果）');
           } catch (e) {
-            fails.push('搜索「' + q + '」：' + e.message);
+            fails.push('搜索「' + w.q + '」：' + e.message);
             note('（搜索失败：' + e.message + '）');
           }
         }
