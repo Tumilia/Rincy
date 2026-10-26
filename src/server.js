@@ -724,6 +724,42 @@ const server = http.createServer(async (req, res) => {
         return;
       }
     }
+    if (p === '/api/models/fetch' && req.method === 'POST') {
+      // 拉取提供商的可用模型列表：OpenAI 兼容走 GET {base}/models，
+      // 失败再试 Ollama 的 {base}/api/tags。服务端代理——浏览器直连会被 CORS 拦。
+      let body;
+      try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
+      const base = String(body.baseUrl || '').trim().replace(/\/+$/, '');
+      if (!base || !/^https?:\/\//.test(base)) { sendJSON(res, 400, { error: L('接口地址不对', 'Invalid base URL') }); return; }
+      const headers = { 'User-Agent': 'rincy/1.7' };
+      if (body.apiKey) headers.Authorization = 'Bearer ' + body.apiKey;
+      const ids = [];
+      const tryFetch = async (url, hs) => {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 8000);
+        try {
+          const r = await fetch(url, { headers: hs, signal: ctrl.signal });
+          if (!r.ok) return null;
+          const ct = (r.headers.get('content-type') || '');
+          if (!ct.includes('json')) return null;
+          return await r.json();
+        } catch { return null; } finally { clearTimeout(timer); }
+      };
+      let sufs = [];
+      if (/\/v\d+[a-z]*$/i.test(base)) sufs = ['/models'];
+      else sufs = ['/v1/models', '/models'];
+      for (const suf of sufs) {
+        const j = await tryFetch(base + suf, headers);
+        if (j && Array.isArray(j.data)) { for (const m of j.data) { if (m && m.id) ids.push(m.id); } break; }
+      }
+      if (!ids.length) {
+        const j = await tryFetch(base + '/api/tags', {});
+        if (j && Array.isArray(j.models)) for (const m of j.models) { if (m && m.name) ids.push(m.name); }
+      }
+      if (!ids.length) { sendJSON(res, 502, { error: L('没拉到模型列表（地址或密钥不对？）', 'No model list returned (check URL or key?)') }); return; }
+      sendJSON(res, 200, { models: [...new Set(ids)].sort().slice(0, 200) });
+      return;
+    }
     if (p === '/api/models') {
       if (req.method === 'GET') { sendJSON(res, 200, { models: config.readSettings().models }); return; }
       if (req.method === 'POST') {

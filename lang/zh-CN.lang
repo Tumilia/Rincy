@@ -258,3 +258,11 @@ theme.var.label3 = 辅助文本
 theme.var.border1 = 浅边框
 theme.var.border2 = 深边框
 theme.var.accent = 主色
+
+# ---- 模型对话框：提供商/拉取模型（1.7.9）----
+modeldlg.provider_custom = 自定义
+provider.zai = 智谱 Z.ai
+provider.dashscope = 阿里云百炼
+modeldlg.fetch = 获取可用模型
+modeldlg.fetched = 已拉取 {n} 个模型
+modeldlg.need_base = 先填接口地址

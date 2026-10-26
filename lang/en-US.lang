@@ -258,3 +258,11 @@ theme.var.label3 = Tertiary text
 theme.var.border1 = Light border
 theme.var.border2 = Dark border
 theme.var.accent = Accent
+
+# ---- Model dialog: provider/fetch (1.7.9) ----
+modeldlg.provider_custom = Custom
+provider.zai = Z.ai (Zhipu)
+provider.dashscope = Alibaba Bailian
+modeldlg.fetch = Fetch models
+modeldlg.fetched = Fetched {n} models
+modeldlg.need_base = Enter a base URL first

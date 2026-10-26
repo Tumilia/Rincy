@@ -1137,16 +1137,28 @@ function bindAddModelDialog() {
     e.target.value = '';
   });
 
-  // 预置模板点击 → 填字段
-  $$('#preset-row .preset-card').forEach((card) => {
-    card.addEventListener('click', () => {
-      $$('#preset-row .preset-card').forEach((c) => c.classList.remove('active'));
-      card.classList.add('active');
-      $('#am-base').value = card.dataset.base || '';
-      $('#am-model').value = card.dataset.model || '';
-      $('#am-name').value = '';
-      $('#am-base').dataset.provider = card.dataset.provider || 'cloud';
-    });
+  // 提供商选择 → 预填接口地址（全部字段仍可手改）
+  $('#am-provider').addEventListener('change', (e) => {
+    const opt = e.target.selectedOptions[0];
+    $('#am-base').value = (opt && opt.dataset.base) || '';
+    $('#am-model-list').innerHTML = '';
+  });
+  // 获取可用模型：服务端代理（绕开 CORS），结果进 datalist 供挑选，也可继续手填
+  $('#btn-am-fetch').addEventListener('click', async () => {
+    const baseUrl = $('#am-base').value.trim();
+    if (!baseUrl) { alert(t('modeldlg.need_base')); return; }
+    const btn = $('#btn-am-fetch');
+    btn.disabled = true;
+    try {
+      const r = await api('/api/models/fetch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ baseUrl, apiKey: $('#am-key').value.trim() }),
+      });
+      const ids = (r && r.models) || [];
+      $('#am-model-list').innerHTML = ids.map((m) => '<option value="' + String(m).replace(/"/g, '') + '">').join('');
+      toast(t('modeldlg.fetched', { n: ids.length }));
+    } catch (err) { alert(err.message); } finally { btn.disabled = false; }
   });
   $('#btn-am-save').addEventListener('click', () => saveNewModel().catch((e) => alert(e.message)));
 }

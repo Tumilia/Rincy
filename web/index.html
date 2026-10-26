@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Rincy</title>
-<link rel="stylesheet" href="/style.css?v=1.7.9">
+<link rel="stylesheet" href="/style.css?v=1.8.0">
 </head>
 <body>
 <div class="app" id="app">
@@ -309,18 +309,18 @@
     <div class="cset-row" id="cset-row"></div>
     <div class="cset-editor" id="cset-editor">
       <div class="cset-editor-head">
-        <span id="cset-editor-title">新建颜色集</span>
+        <span id="cset-editor-title" data-i18n="theme.custom_new">新建颜色集</span>
       </div>
-      <input type="text" class="field" id="cset-name-input" placeholder="名称" maxlength="24">
+      <input type="text" class="field" id="cset-name-input" placeholder="名称" data-i18n-ph="theme.custom_name" maxlength="24">
       <div class="cset-vars">
-        <label>背景<input type="color" id="cset-bg-base"></label>
-        <label>面板<input type="color" id="cset-bg-panel"></label>
-        <label>主要文本<input type="color" id="cset-label-primary"></label>
-        <label>次要文本<input type="color" id="cset-label-secondary"></label>
-        <label>辅助文本<input type="color" id="cset-label-tertiary"></label>
-        <label>浅边框<input type="color" id="cset-border-light"></label>
-        <label>深边框<input type="color" id="cset-border-medium"></label>
-        <label>主色<input type="color" id="cset-accent"></label>
+        <label><span data-i18n="theme.var.bg">背景</span><input type="color" id="cset-bg-base"></label>
+        <label><span data-i18n="theme.var.panel">面板</span><input type="color" id="cset-bg-panel"></label>
+        <label><span data-i18n="theme.var.label1">主要文本</span><input type="color" id="cset-label-primary"></label>
+        <label><span data-i18n="theme.var.label2">次要文本</span><input type="color" id="cset-label-secondary"></label>
+        <label><span data-i18n="theme.var.label3">辅助文本</span><input type="color" id="cset-label-tertiary"></label>
+        <label><span data-i18n="theme.var.border1">浅边框</span><input type="color" id="cset-border-light"></label>
+        <label><span data-i18n="theme.var.border2">深边框</span><input type="color" id="cset-border-medium"></label>
+        <label><span data-i18n="theme.var.accent">主色</span><input type="color" id="cset-accent"></label>
       </div>
       <div class="dialog-btns">
         <button class="pill-btn" id="cset-cancel" data-i18n="theme.custom_cancel">取消</button>
@@ -375,14 +375,22 @@
   <h3 data-i18n="modeldlg.add">添加模型</h3>
   <div class="sett-title" data-i18n="modeldlg.template">选一个模板（可再改）</div>
   <div class="preset-row" id="preset-row">
-    <button class="preset-card" data-provider="cloud" data-base="https://api.openai.com" data-model="gpt-4o-mini">OpenAI</button>
-    <button class="preset-card active" data-provider="cloud" data-base="https://integrate.api.nvidia.com/v1" data-model="deepseek-ai/deepseek-v4-flash-0731">NVIDIA</button>
-    <button class="preset-card" data-provider="local" data-base="http://127.0.0.1:11434" data-model="qwen2.5:7b">Ollama 本地</button>
+    <select class="field" id="am-provider">
+      <option value="" data-i18n="modeldlg.provider_custom">自定义</option>
+      <option value="openrouter" data-base="https://openrouter.ai/api/v1">OpenRouter</option>
+      <option value="openai" data-base="https://api.openai.com/v1">OpenAI</option>
+      <option value="zai" data-base="https://open.bigmodel.cn/api/paas/v4" data-i18n="provider.zai">智谱 Z.ai</option>
+      <option value="dashscope" data-base="https://dashscope.aliyuncs.com/compatible-mode/v1" data-i18n="provider.dashscope">阿里云百炼</option>
+      <option value="deepseek" data-base="https://api.deepseek.com/v1">DeepSeek</option>
+      <option value="ollama" data-base="http://127.0.0.1:11434">Ollama</option>
+    </select>
+    <button class="pill-btn small ghost" id="btn-am-fetch" data-i18n="modeldlg.fetch">获取可用模型</button>
   </div>
   <input class="catch-input" id="am-name" placeholder="模型名字（如：我的 DeepSeek）" data-i18n-ph="modeldlg.name_ph">
   <input class="catch-input" id="am-base" placeholder="接口地址" data-i18n-ph="modeldlg.base_ph">
   <input class="catch-input" id="am-key" type="password" placeholder="API 密钥（本地可留空）" data-i18n-ph="modeldlg.key_ph">
-  <input class="catch-input" id="am-model" placeholder="模型名" data-i18n-ph="modeldlg.model_ph">
+  <input class="catch-input" id="am-model" placeholder="模型名" data-i18n-ph="modeldlg.model_ph" list="am-model-list">
+  <datalist id="am-model-list"></datalist>
   <div class="dialog-btns">
     <button class="pill-btn small" id="btn-am-save" data-i18n="common.save">保存</button>
     <button class="pill-btn small ghost" onclick="this.closest('dialog').close()" data-i18n="common.cancel">取消</button>
@@ -426,6 +434,6 @@ setTimeout(function () {
   if (miss.length) window.__bootErr('浏览器内核缺少能力：' + miss.join(', ') + '。WebView 版本过旧，请更新「系统 WebView」或系统。');
 }, 300);
 </script>
-<script src="/app.js?v=1.7.9"></script>
+<script src="/app.js?v=1.8.0"></script>
 </body>
 </html>
