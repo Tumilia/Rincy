@@ -14,7 +14,14 @@
 |---|---|
 | 只更新本体 | **只发** `rincy-payload-x.y.z.zip`（不重发任何 APK） |
 | 只更新启动器 | **只发** APK（full；lite 变体若也变了则一并发）——不重发 payload zip |
-| 两者都更新 | 各发各的：payload zip + APK |
+| 两者都更新 | payload zip + APK，**一个 release 贴两个标签**（见下） |
+
+## 标签与颜色（1.8.0 起）
+
+- **载荷**：tag `vX.Y.Z`，标题以 🟦 开头
+- **启动器**：tag `vX.Y.Z-launcher`（-launcher 后缀），标题以 🟧 开头
+- **两者都更新**：release 绑在载荷 tag `vX.Y.Z` 上，再在**同一 commit** 打一个裸的 `vX.Y.Z-launcher` tag（不建第二个 release）；标题两个都写：`🟦 载荷 X.Y.Z + 🟧 启动器 A.B.C（说明）`
+- 历史 release 已按此规范修正（2026-10-25）
 
 ## 禁止事项
 
