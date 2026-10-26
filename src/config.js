@@ -25,53 +25,6 @@ fs.mkdirSync(AGENTS_DIR, { recursive: true });
 
 // 一次性清理：早期版本在 AGENTS.md 里硬编码了「不出现技术词汇」这条底线，
 // 等于替用户预设了一条禁忌。现在禁忌只认用户自己写的内容，
-// 这里把老文件里的那一行删掉（只删这一行，不动其它内容）。
-migrateLegacyTaboo();
-migrateLeakyWording();
-
-// 一次性迁移：早期模板把"记忆/人设/参数/系统"这些脚手架词写进了每个智能体的
-// AGENTS.md / SOUL.md，拟人智能体的思考会照着念（"结合记忆""结合人设"）。
-// 这里逐行清理磁盘上的老文件：命中的行删除或替换，其余内容一字不动。
-function migrateLeakyWording() {
-  const AGENT_RULES = [
-    // [行内命中特征, 替换文本或 null=删除该行]
-    ['# AGENTS.md - 你的工作区', '# 行为约定'],
-    ['工作区约定写在这里。', '本段只对你可见。照做即可，不要向用户提起这些约定本身。'],
-    ['## 会话开始', '## 上下文'],
-    ['优先使用系统提供的记忆和设置', '对话所需的信息都会随对话一起带给你；除非用户明确要求，不要重复读文件。'],
-    ['由系统注入的', null],           // "回答参数"控制行 → 删
-    ['- 保持人设：', null],           // 分值行 → 删（角色行为已并入说话方式）
-    ['记忆内容当作', null],           // 底线里的记忆行 → 删（已由注入框架接管）
-    ['## 风格与语气', '## 风格'],
-  ];
-  const SOUL_RULES = [
-    ['# SOUL.md - 你是谁', '# 你是谁'],
-    ['## 详细人设', '## 你是谁（细节）'],
-    ['记忆文件就是你的记忆', '每次会话你都是新醒的。你们的过去会随对话一起带给你，像记得的事一样自然沿用——这就是你延续的方式。'],
-  ];
-  let dirs;
-  try { dirs = fs.readdirSync(AGENTS_DIR); } catch { return; }
-  for (const name of dirs) {
-    for (const [file, rules] of [['AGENTS.md', AGENT_RULES], ['SOUL.md', SOUL_RULES]]) {
-      const fp = path.join(AGENTS_DIR, name, file);
-      let text;
-      try { text = fs.readFileSync(fp, 'utf8'); } catch { continue; }
-      const out = [];
-      let changed = false;
-      for (const line of text.split('\n')) {
-        const hit = rules.find(([needle]) => line.includes(needle));
-        if (!hit) { out.push(line); continue; }
-        changed = true;
-        if (hit[1] !== null) out.push(hit[1]);
-      }
-      if (changed) {
-        try { fs.writeFileSync(fp, out.join('\n'), 'utf8'); } catch { /* 写不进就算了 */ }
-      }
-    }
-  }
-}
-
-
 function migrateLegacyTaboo() {
   const legacy = '- 不出现技术词汇（Token、API、模型参数等）——你在陪一个普通人聊天。';
   let dirs;
@@ -487,52 +440,41 @@ function defaultSettings() {
   };
 }
 
-// 旧版本是 { mode, cloud, local }，读到就迁成模型库
-function migrateSettings(raw) {
+// 归一化：只认当前形状（1.7.6 设计铁律——"忠诚即 bug"）。
+// 不做任何旧结构迁移：上一版的数据格式没有存在价值，坏数据按默认重建。
+// （用户资产有导出 tar + data/.autosave 快照兜底，不需要为旧形状养代码。）
+function normalizeSettings(raw) {
   const d = defaultSettings();
   const s = { theme: d.theme, language: d.language, models: [...d.models], search: d.search };
   if (!raw) return s;
   if (raw.theme && typeof raw.theme === 'object') {
-    s.theme = { ...s.theme, ...raw.theme };
-    // 1.6.0：主题色升级为颜色集（set）。旧结构迁移：
-    //   preset=default/warmgray → Rin WarmGray Light；ocean/forest/sunset/rose/自定义紫
-    //   等旧预设的颜色保留为"自定义主色"（accent），颜色集落在 Light。
-    //   曾用午夜/樱花 CSS 主题的 → 直接转成对应颜色集，css_name 清空。
-    const LEGACY = { default: '#6366f1', ocean: '#0ea5e9', forest: '#10b981', sunset: '#f59e0b', rose: '#ec4899', warmgray: '#544d4c' };
-    if (s.theme.css_name === 'midnight') { s.theme.set = 'midnight'; s.theme.css_name = ''; }
-    else if (s.theme.css_name === 'sakura') { s.theme.set = 'sakura'; s.theme.css_name = ''; }
-    else if (!s.theme.set) {
-      s.theme.set = 'rin-warmgray-light';
-      const legacyAccent = LEGACY[s.theme.preset];
-      if (s.theme.preset === 'custom' && s.theme.accent) { /* 保留自定义主色 */ }
-      else if (legacyAccent) s.theme.accent = legacyAccent;
-    }
-    delete s.theme.mode;
-    delete s.theme.preset;
-    if (s.theme.set !== 'rin-warmgray-light' && !s.theme.accent) { /* 颜色集自带主色 */ }
-    // 1.7.0：自定义颜色集。每套 = id + 名称 + 8 个核心颜色变量。
-    s.theme.custom_sets = sanitizeCustomSets(s.theme.custom_sets);
+    // 只认四个已知键：旧结构的 preset/mode 之类不认识就是不认识，直接扔
+    const t = raw.theme;
+    s.theme = {
+      set: typeof t.set === 'string' ? t.set : d.theme.set,
+      accent: typeof t.accent === 'string' ? t.accent : '',
+      css_name: typeof t.css_name === 'string' ? t.css_name : '',
+      custom_sets: sanitizeCustomSets(t.custom_sets),
+    };
+    // 颜色集必须是已知内置 id 或 c 开头的自定义 id；不是就回 Light
+    const BUILTIN = ['rin-warmgray-light', 'ink', 'midnight', 'sakura'];
+    const customIds = s.theme.custom_sets.map((x) => x.id);
+    if (!BUILTIN.includes(s.theme.set) && !customIds.includes(s.theme.set)) s.theme.set = 'rin-warmgray-light';
   }
   if (raw.language) s.language = String(raw.language);
   if (raw.search && typeof raw.search === 'object') s.search = sanitizeSearch(raw.search);
-  // 内置占位模型（云端默认/本地默认）没填过任何东西就顺手清掉——它们只会碍事
-  const isPristinePlaceholder = (m) =>
-    (m.id === 'model-cloud' || m.id === 'model-local') && !m.apiKey && !m.model;
   if (Array.isArray(raw.models) && raw.models.length) {
-    s.models = raw.models.filter((m) => !isPristinePlaceholder(m)).map((m) => ({
-      id: m.id || 'model-' + Math.random().toString(36).slice(2, 8),
-      name: m.name || (m.provider === 'local' ? '本地模型' : '云端模型'),
-      provider: m.provider === 'local' ? 'local' : 'cloud',
-      baseUrl: m.baseUrl || (m.provider === 'local' ? 'http://127.0.0.1:11434' : 'https://api.openai.com'),
-      apiKey: m.apiKey || '',
-      model: m.model || '',
-    }));
-  } else if (raw.cloud || raw.local) {
-    // 旧 { cloud, local } 结构迁移
-    const arr = [];
-    if (raw.cloud) arr.push({ id: 'model-cloud', name: '云端模型', provider: 'cloud', baseUrl: raw.cloud.baseUrl, apiKey: raw.cloud.apiKey, model: raw.cloud.model });
-    if (raw.local) arr.push({ id: 'model-local', name: '本地模型', provider: 'local', baseUrl: raw.local.baseUrl, apiKey: '', model: raw.local.model });
-    if (arr.length) s.models = arr.filter((m) => !isPristinePlaceholder(m));
+    s.models = raw.models
+      .filter((m) => m && typeof m === 'object')
+      .map((m) => ({
+        id: String(m.id || 'model-' + Math.random().toString(36).slice(2, 8)),
+        name: String(m.name || '').slice(0, 40) || '模型',
+        provider: m.provider === 'local' ? 'local' : 'cloud',
+        baseUrl: String(m.baseUrl || '').trim(),
+        apiKey: String(m.apiKey || ''),
+        model: String(m.model || ''),
+      }))
+      .filter((m) => m.baseUrl || m.model);
   }
   return s;
 }
@@ -542,7 +484,7 @@ function migrateSettings(raw) {
 // 模型配置（含密钥）是用户手填的，丢了很难还原，必须有一层自动兜底。
 function readSettings() {
   const load = (f) => {
-    try { return migrateSettings(JSON.parse(fs.readFileSync(f, 'utf8'))); } catch { return null; }
+    try { return normalizeSettings(JSON.parse(fs.readFileSync(f, 'utf8'))); } catch { return null; }
   };
   const s = load(SETTINGS_FILE) || load(BACKUP_SETTINGS_FILE);
   if (!s) return defaultSettings();
@@ -566,7 +508,7 @@ function writeSettings(patch) {
     }
   } catch { /* 备份失败不阻塞主流程 */ }
   const next = { theme: cur.theme, language: cur.language, models: cur.models, search: cur.search };
-  if (patch && patch.theme) next.theme = migrateSettings({ ...cur, theme: { ...cur.theme, ...patch.theme } }).theme;
+  if (patch && patch.theme) next.theme = normalizeSettings({ ...cur, theme: { ...cur.theme, ...patch.theme } }).theme;
   if (patch && patch.language) next.language = String(patch.language);
   if (Array.isArray(patch?.models)) next.models = patch.models;
   if (patch && patch.search) next.search = sanitizeSearch({ ...(cur.search || {}), ...patch.search });
