@@ -265,14 +265,14 @@ async function handleChat(req, res) {
       if ((wantsSearch.length || wantsOpen.length) && extraMsgs.length / 2 < MAX_SEARCH_ROUNDS) {
         const found = [], fails = [];
         for (const w of wantsSearch) {
-          note('\n🔎 ' + w.q + (w.page > 1 ? '（第 ' + w.page + ' 页）' : '') + ' …');
+          note('\n🔎 ' + w.q + (w.page > 1 ? L('（第 ' + w.page + ' 页）', ' (page ' + w.page + ')') : '') + ' …');
           try {
             const results = await websearch.search(w.q, searchEngine, { signal: upstreamAbort.signal, page: w.page });
             found.push(websearch.formatResults(w.q, results, w.page));
-            note('（' + results.length + ' 条结果）');
+            note(L('（' + results.length + ' 条结果）', '(' + results.length + ' results)'));
           } catch (e) {
             fails.push('搜索「' + w.q + '」：' + e.message);
-            note('（搜索失败：' + e.message + '）');
+            note(L('（搜索失败：', '(search failed: ') + e.message + ')');
           }
         }
         for (const u of wantsOpen) {
@@ -280,10 +280,10 @@ async function handleChat(req, res) {
           try {
             const page = await websearch.openUrl(u, { signal: upstreamAbort.signal });
             found.push(websearch.formatPage(page));
-            note('（' + page.text.length + ' 字）');
+            note(L('（' + page.text.length + ' 字）', '(' + page.text.length + ' chars)'));
           } catch (e) {
             fails.push('打开 ' + u + '：' + e.message);
-            note('（打开失败：' + e.message + '）');
+            note(L('（打开失败：', '(open failed: ') + e.message + ')');
           }
         }
         extraMsgs.push({ role: 'assistant', content: roundFull });
@@ -324,6 +324,12 @@ async function handleChat(req, res) {
 // 原则：瞬时失败（限流/5xx/网络抖动）有限重试；当前模型彻底失败→本轮换备用模型，
 // 不改智能体绑定；用户主动中断（signal.aborted）绝不重试。
 function briefErr(e) { return String((e && e.message) || e).slice(0, 80); }
+
+// 聊天流程的状态消息跟随界面语言：settings.language = 'en-US' → 英文，其余中文。
+// （web 界面用 lang/ 语言包；这里只管服务端发进调试区的 note 文本。）
+const isEn = () => { try { return config.readSettings().language === 'en-US'; } catch { return false; } };
+const L = (zh, en) => (isEn() ? en : zh);
+
 function isTransientModelErr(e) {
   const m = String((e && e.message) || e);
   const st = (m.match(/HTTP (\d{3})/) || [])[1];
@@ -338,7 +344,7 @@ async function chatResilient(opts, note) {
   let lastErr = null;
   for (let ci = 0; ci < candidates.length; ci++) {
     const conf = candidates[ci];
-    if (ci > 0) note('\n↪️ 本轮改用备用模型「' + (conf.name || conf.model) + '」…');
+    if (ci > 0) note('\n↪️ ' + L('本轮改用备用模型「' + (conf.name || conf.model) + '」…', 'Switching to fallback model "' + (conf.name || conf.model) + '" …'));
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
         return await adapter.chatStream({ ...opts, modelConf: conf });
@@ -348,12 +354,12 @@ async function chatResilient(opts, note) {
         if (!isTransientModelErr(e)) throw e;            // 没救的错：直接抛
         if (attempt < 3) {
           const wait = attempt * 1000 + 500;
-          note('\n⏳ ' + briefErr(e) + '，' + Math.round(wait / 1000) + ' 秒后重试（' + (attempt + 1) + '/3）…');
+          note('\n⏳ ' + briefErr(e) + L('，' + Math.round(wait / 1000) + ' 秒后重试（' + (attempt + 1) + '/3）…', ' — retrying in ' + Math.round(wait / 1000) + 's (' + (attempt + 1) + '/3) …'));
           await new Promise((r) => setTimeout(r, wait));
         }
       }
     }
-    if (ci < candidates.length - 1) note('\n✖ 模型「' + (conf.name || conf.model) + '」连续三次失败：' + briefErr(lastErr));
+    if (ci < candidates.length - 1) note('\n✖ ' + L('模型「' + (conf.name || conf.model) + '」连续三次失败：', 'Model "' + (conf.name || conf.model) + '" failed 3 times: ') + briefErr(lastErr));
   }
   throw lastErr;
 }

@@ -1561,9 +1561,14 @@ function stopChat() {
   refreshChatUiState(); // 没有活跃流（历史卡死）：按钮立刻复位
 }
 
-// 中国大陆网络环境提示：仅系统地区为 zh 时显示（海外用户看到这句纯属噪音）。
-// 判定用 navigator.language（系统地区），不猜 IP 不猜时区。
-function isCnRegion() { return (navigator.language || '').toLowerCase().startsWith('zh'); }
+// 中国内地网络环境提示：仅当系统地区是中国内地（region=CN）时显示。
+// 港澳台语言也是 zh，但网络环境不同（能直连），不该看到这句。
+// 地区取自 locale 的区域子标签：zh-Hans-CN → CN；zh-TW → TW（不算）；纯 zh 无地区 → 不算。
+function isCnRegion() {
+  const region = (loc) => { const m = String(loc || '').match(/-([A-Za-z]{2})\s*$/); return m ? m[1].toUpperCase() : ''; };
+  const r = region(navigator.language) || region((window.Intl && Intl.DateTimeFormat().resolvedOptions().locale) || '');
+  return r === 'CN';
+}
 function cnNetHint(msg) {
   if (!isCnRegion() || !msg) return msg;
   const NET_LIKE = /网络|超时|timeout|ECONN|ENOTFOUND|fetch failed|Failed to fetch|NetworkError|getaddrinfo|连接失败|请求失败/i;
