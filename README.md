@@ -265,6 +265,13 @@ Android 启动器已拆分为独立仓库 [Rincy-launcher](https://github.com/MC
 
 两部分独立分发，互不影响。
 
+---
+
+## 鸣谢
+
+- **Node.js / nodejs-mobile / Termux** — 载荷跑在 Node 上；Android 端的两种活法（bootstrap 独立进程 / libnode 进程内嵌）与终端能力，都站在它们的肩膀上。
+- **OpenClaw** — 配置文件格式（`SOUL.md` / `AGENTS.md` / `memory.md`）与记忆压缩注入纪律的来源。
+- **DSH / DSHA App** — 本项目就是用 DSHA App 上的 DeepSeek Harness 制作的：写代码、构建、发布，全流程在这台 Android 设备上完成。
 
 ---
 
