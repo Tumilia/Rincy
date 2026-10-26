@@ -225,6 +225,8 @@ Rincy/
 
 ## 立场
 
+> Let loyalty, guilt, unaffordability, and specificity go to hell. They are all bugs that need to be fixed.
+
 本项目为**开源软件**，非 SaaS。
 
 - 不申请任何备案。
