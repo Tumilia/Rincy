@@ -1113,7 +1113,35 @@ function bindSettingsDialog() {
 // ---------- 导出智能体：普通 / 交接 / 归档 ----------
 const expState = { agentId: null, mode: 'normal' };
 const EXP_DESC = { normal: 'exp.desc_normal', handover: 'exp.desc_handover', archive: 'exp.desc_archive' };
+// 对话框自愈：设备上的 index.html 可能是旧缓存（新对话框 DOM 缺失）。
+// 缺就就地建一份（标记直接填当前语言的译文），让功能不依赖文档缓存的新鲜度。
+function ensureExportDialog() {
+  if ($('#export-mode-dialog')) return;
+  document.body.insertAdjacentHTML('beforeend', '<dialog id="export-mode-dialog">' +
+    '<h3>' + t('exp.title') + '</h3>' +
+    '<div class="preset-row" id="exp-mode-row">' +
+    '<button class="preset-card active" data-mode="normal">' + t('exp.mode_normal') + '</button>' +
+    '<button class="preset-card" data-mode="handover">' + t('exp.mode_handover') + '</button>' +
+    '<button class="preset-card" data-mode="archive">' + t('exp.mode_archive') + '</button>' +
+    '</div>' +
+    '<div class="field-tip" id="exp-desc">' + t('exp.desc_normal') + '</div>' +
+    '<div id="exp-x-options" style="display:none">' +
+    '<div class="exp-ai-row">' +
+    '<button class="pill-btn small ghost" id="btn-exp-ai">' + t('exp.ai_draft') + '</button>' +
+    '<label class="exp-radio"><input type="radio" name="exp-hist" value="full" checked><span>' + t('exp.hist_full') + '</span></label>' +
+    '<label class="exp-radio"><input type="radio" name="exp-hist" value="summary"><span>' + t('exp.hist_summary') + '</span></label>' +
+    '</div>' +
+    '<textarea class="field" id="exp-note" rows="5" placeholder="' + t('exp.note_ph') + '"></textarea>' +
+    '</div>' +
+    '<div class="dialog-btns">' +
+    '<button class="pill-btn small ghost" onclick="this.closest(\'dialog\').close()">' + t('common.cancel') + '</button>' +
+    '<button class="pill-btn small" id="btn-exp-go">' + t('exp.go') + '</button>' +
+    '</div></dialog>');
+  bindExportDialog();
+}
+
 function openExportDialog(agentId) {
+  ensureExportDialog();
   expState.agentId = agentId;
   expState.mode = 'normal';
   $$('#exp-mode-row .preset-card').forEach((c) => c.classList.toggle('active', c.dataset.mode === 'normal'));
@@ -1122,6 +1150,7 @@ function openExportDialog(agentId) {
   $('#exp-note').value = '';
   $('#exp-mode-dialog').showModal();
 }
+function bindExportDialog() {
 $$('#exp-mode-row .preset-card').forEach((card) => {
   card.addEventListener('click', () => {
     $$('#exp-mode-row .preset-card').forEach((c) => c.classList.remove('active'));
@@ -1179,6 +1208,7 @@ $('#btn-exp-go').addEventListener('click', async () => {
     $('#export-mode-dialog').close();
   } catch (err) { alert(err.message); } finally { btn.disabled = false; }
 });
+}
 
 function bindAddModelDialog() {
   $('#btn-add-model').addEventListener('click', () => {

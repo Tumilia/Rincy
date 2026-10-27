@@ -49,7 +49,7 @@ function readBody(req) {
   });
 }
 
-function serveStatic(res, pathname) {
+function serveStatic(req, res, pathname) {
   const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname.slice(1));
   const file = path.normalize(path.join(WEB_DIR, rel));
   if (!file.startsWith(WEB_DIR)) { res.writeHead(403); res.end('禁止访问'); return; }
@@ -58,12 +58,18 @@ function serveStatic(res, pathname) {
     res.end('页面不存在');
     return;
   }
-  // WebView 对静态文件一律要求重新验证：升级覆盖文件后，前端立即是新代码
+  // WebView 对静态文件一律要求重新验证：升级覆盖文件后，前端立即是新代码。
+  // 只有 no-cache 而没有验证器（ETag）时，部分 WebView 会直接吃旧缓存
+  // （1.9.1 实测：index.html 新文档被缓存，新对话框 DOM 缺失）。给 ETag 才是完整契约。
+  const buf = fs.readFileSync(file);
+  const etag = 'W/"' + require('crypto').createHash('md5').update(buf).digest('hex') + '"';
+  if (req.headers['if-none-match'] === etag) { res.writeHead(304, { ETag: etag }); res.end(); return; }
   res.writeHead(200, {
     'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
     'Cache-Control': 'no-cache',
+    ETag: etag,
   });
-  res.end(fs.readFileSync(file));
+  res.end(buf);
 }
 
 // system prompt：人设（SOUL.md）+ 行为规则（AGENTS.md）+ 参数块 + memory.md（始终注入）
@@ -886,7 +892,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (p.startsWith('/api/')) { sendJSON(res, 404, { error: '接口不存在' }); return; }
-    serveStatic(res, p);
+    serveStatic(req, res, p);
   } catch (e) {
     // 纪律：这里的 catch 是最后防线，绝不能让进程死掉——
     // SSE 已开头就往流里发 error 事件并收尾；没开头才回 500 JSON。
