@@ -629,6 +629,33 @@ async function exportAgents(agentId) {
   }
 }
 
+// 单智能体变体导出：normal=原样；handover=附交接说明（可选不带聊天明细）；
+// archive=附纪念摘要（全量）。说明由 AI 生成（元灵的模型）或用户手写。
+async function exportAgentVariant(agentId, opts = {}) {
+  const tar = require('tar');
+  const srcDir = path.join(AGENTS_DIR, agentId);
+  if (!fs.existsSync(srcDir)) throw new Error('智能体 ' + agentId + ' 不存在');
+  const tempDir = path.join(DATA_DIR, '.tmp_export_' + Date.now());
+  fs.mkdirSync(path.join(tempDir, 'agents'), { recursive: true });
+  const dst = path.join(tempDir, 'agents', agentId);
+  fs.cpSync(srcDir, dst, { recursive: true });
+  try {
+    if (opts.mode === 'handover') {
+      fs.writeFileSync(path.join(dst, 'HANDOVER.md'), String(opts.note || ''), 'utf8');
+      if (opts.includeHistory === false) {
+        try { fs.rmSync(path.join(dst, 'history', 'chat.md'), { force: true }); } catch {}
+      }
+    } else if (opts.mode === 'archive') {
+      fs.writeFileSync(path.join(dst, 'ARCHIVE.md'), String(opts.note || ''), 'utf8');
+    }
+    const tarFile = path.join(tempDir, 'agents.tar');
+    await tar.c({ cwd: tempDir, file: tarFile, portable: true }, ['agents']);
+    return fs.readFileSync(tarFile);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
 // 从 tar 导入智能体（同名覆盖，其它保留）；返回 { imported: n }
 async function importAgents(tarBuffer) {
   const tar = require('tar');
@@ -657,6 +684,7 @@ module.exports = { capturePersona, logPersonaChanges, PERSONA_FILES,
   createAgent, readAgent, updateAgent, listAgents, deleteAgent, agentDir, exportAgents, importAgents,
   renderSoul, renderAgentsMd, renderIdentity,
   readSettings, writeSettings, addModel, updateModel, deleteModel, getAgentModel, duplicateAgent,
+  exportAgentVariant,
   DATA_DIR, AGENTS_DIR, ensureMetasoul: () => metasoul.ensureMetasoul(AGENTS_DIR, module.exports),
 };
 

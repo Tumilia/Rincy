@@ -266,3 +266,21 @@ provider.dashscope = Alibaba Bailian
 modeldlg.fetch = Fetch models
 modeldlg.fetched = Fetched {n} models
 modeldlg.need_base = Enter a base URL first
+
+# ---- Export modes (1.9.0) ----
+exp.title = Export agent
+exp.mode_normal = Normal
+exp.mode_handover = Handover
+exp.mode_archive = Archive
+exp.desc_normal = Full package: every file and the chat log. For backups and moving devices.
+exp.desc_handover = Hand it to the next owner: include a handover note (it learns its user changed), with the full chat log or memory summary only.
+exp.desc_archive = Keepsake: full package plus a memorial summary — it remembers its life.
+exp.ai_draft = AI draft
+exp.ai_working = Drafting…
+exp.hist_full = Include full chat log
+exp.hist_summary = Memory summary only
+exp.note_ph = Note content (AI-drafted or handwritten, editable)
+exp.go = Export
+exp.complete = Complete handover (note folds into memory, then removed)
+exp.done = Handover completed
+exp.need_note = Write a note first (AI or by hand)

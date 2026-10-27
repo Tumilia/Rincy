@@ -266,3 +266,21 @@ provider.dashscope = 阿里云百炼
 modeldlg.fetch = 获取可用模型
 modeldlg.fetched = 已拉取 {n} 个模型
 modeldlg.need_base = 先填接口地址
+
+# ---- 导出三模式（1.9.0）----
+exp.title = 导出智能体
+exp.mode_normal = 普通
+exp.mode_handover = 交接
+exp.mode_archive = 归档
+exp.desc_normal = 原样打包：全部文件与聊天记录。适合备份与搬家。
+exp.desc_handover = 交给下一位用户：附一封交接说明（告诉它换用户了），可选带完整聊天记录或只带记忆摘要。
+exp.desc_archive = 纪念版：全量 + 一份纪念摘要——它记得自己的一生。
+exp.ai_draft = AI 生成
+exp.ai_working = 生成中…
+exp.hist_full = 附完整聊天记录
+exp.hist_summary = 只附记忆摘要
+exp.note_ph = 说明内容（AI 生成或手写，可再编辑）
+exp.go = 导出
+exp.complete = 完成交接（说明折入记忆并移除）
+exp.done = 交接完成
+exp.need_note = 先写说明（AI 生成或手写）

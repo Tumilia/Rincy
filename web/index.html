@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Rincy</title>
-<link rel="stylesheet" href="/style.css?v=1.8.0">
+<link rel="stylesheet" href="/style.css?v=1.9.0">
 </head>
 <body>
 <div class="app" id="app">
@@ -370,6 +370,29 @@
   </div>
 </dialog>
 
+<!-- 导出智能体：普通 / 交接 / 归档 -->
+<dialog id="export-mode-dialog">
+  <h3 data-i18n="exp.title">导出智能体</h3>
+  <div class="preset-row" id="exp-mode-row">
+    <button class="preset-card active" data-mode="normal" data-i18n="exp.mode_normal">普通</button>
+    <button class="preset-card" data-mode="handover" data-i18n="exp.mode_handover">交接</button>
+    <button class="preset-card" data-mode="archive" data-i18n="exp.mode_archive">归档</button>
+  </div>
+  <div class="field-tip" id="exp-desc" data-i18n="exp.desc_normal"></div>
+  <div id="exp-x-options" style="display:none">
+    <div class="exp-ai-row">
+      <button class="pill-btn small ghost" id="btn-exp-ai" data-i18n="exp.ai_draft">AI 生成</button>
+      <label class="exp-radio"><input type="radio" name="exp-hist" value="full" checked><span data-i18n="exp.hist_full">附完整聊天记录</span></label>
+      <label class="exp-radio"><input type="radio" name="exp-hist" value="summary"><span data-i18n="exp.hist_summary">只附记忆摘要</span></label>
+    </div>
+    <textarea class="field" id="exp-note" rows="5" data-i18n-ph="exp.note_ph" placeholder="说明内容（AI 生成或手写，可再编辑）"></textarea>
+  </div>
+  <div class="dialog-btns">
+    <button class="pill-btn small ghost" onclick="this.closest('dialog').close()" data-i18n="common.cancel">取消</button>
+    <button class="pill-btn small" id="btn-exp-go" data-i18n="exp.go">导出</button>
+  </div>
+</dialog>
+
 <!-- 添加模型：预置模板 + 自定义 -->
 <dialog id="add-model-dialog">
   <h3 data-i18n="modeldlg.add">添加模型</h3>
@@ -434,6 +457,6 @@ setTimeout(function () {
   if (miss.length) window.__bootErr('浏览器内核缺少能力：' + miss.join(', ') + '。WebView 版本过旧，请更新「系统 WebView」或系统。');
 }, 300);
 </script>
-<script src="/app.js?v=1.8.0"></script>
+<script src="/app.js?v=1.9.0"></script>
 </body>
 </html>

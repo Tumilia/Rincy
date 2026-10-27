@@ -123,6 +123,15 @@ function buildMessages(meta, text) {
       messages.push({ role: e.who === '用户' ? 'user' : 'assistant', content: e.text });
     }
   }
+  // 交接说明 / 归档纪念：随文件存在而注入（纯数据进会话流，纪律同"此前"块）
+  try {
+    const ho = fs.readFileSync(path.join(dir, 'HANDOVER.md'), 'utf8').trim();
+    if (ho) messages.push({ role: 'user', content: '【交接说明】你换用户了。以下是交接时留下的说明：\n' + ho + '\n（完成交接后这份说明会被移除。）' });
+  } catch { /* 无交接 */ }
+  try {
+    const ar = fs.readFileSync(path.join(dir, 'ARCHIVE.md'), 'utf8').trim();
+    if (ar) messages.push({ role: 'user', content: '【归档纪念】以下是你此前经历的纪念摘要：\n' + ar });
+  } catch { /* 无归档 */ }
   messages.push({ role: 'user', content: text });
   return messages;
 }
@@ -377,7 +386,11 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (p === '/api/agents' && req.method === 'GET') {
-      sendJSON(res, 200, { agents: config.listAgents() });
+      const agents = config.listAgents().map((a) => {
+        try { return { ...a, handover: fs.existsSync(path.join(config.agentDir(a.id), 'HANDOVER.md')) }; }
+        catch { return a; }
+      });
+      sendJSON(res, 200, { agents });
       return;
     }
     if (p === '/api/chat' && req.method === 'POST') {
@@ -508,6 +521,30 @@ const server = http.createServer(async (req, res) => {
 
     // ---- 智能体导入/导出（tar，不压缩）----
     // 注意：必须放在下面的 :id 正则路由之前，否则 export/import 会被当成智能体 id
+    if (p === '/api/agents/export' && req.method === 'POST') {
+      // 变体导出：normal（原样）/ handover（交接说明 + 可选不带聊天明细）/ archive（纪念摘要 + 全量）
+      let body;
+      try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
+      const agentId = String(body.agentId || '');
+      if (!agentId) { sendJSON(res, 400, { error: L('缺少 agentId', 'agentId required') }); return; }
+      const mode = ['normal', 'handover', 'archive'].includes(body.mode) ? body.mode : 'normal';
+      if (mode !== 'normal' && !String(body.note || '').trim()) {
+        sendJSON(res, 400, { error: L('交接/归档需要一段说明（AI 生成或手写）', 'A note is required for handover/archive') }); return;
+      }
+      try {
+        const buf = await config.exportAgentVariant(agentId, { mode, note: body.note, includeHistory: body.includeHistory !== false });
+        const ts = new Date();
+        const stamp = ts.toISOString().slice(0, 10) + '-' + String(ts.getHours()).padStart(2, '0') + String(ts.getMinutes()).padStart(2, '0') + String(ts.getSeconds()).padStart(2, '0');
+        const fname = 'rincy-agent-' + agentId + (mode === 'normal' ? '' : '-' + mode) + '-' + stamp + '.tar';
+        res.writeHead(200, {
+          'Content-Type': 'application/x-tar',
+          'Content-Disposition': 'attachment; filename="' + fname + '"',
+          'Content-Length': buf.length,
+        });
+        res.end(buf);
+      } catch (e) { sendJSON(res, 500, { error: L('导出失败：', 'Export failed: ') + e.message }); }
+      return;
+    }
     if (p === '/api/agents/export' && req.method === 'GET') {
       try {
         // 从 URL 解析 agentId（支持单个智能体导出）
@@ -549,6 +586,65 @@ const server = http.createServer(async (req, res) => {
       busboy.on('finish', () => { if (!gotFile) sendJSON(res, 400, { error: '导入失败：没收到文件' }); });
       busboy.on('error', () => sendJSON(res, 400, { error: '导入失败：文件格式不对' }));
       req.pipe(busboy);
+      return;
+    }
+    if (p === '/api/agents/draft' && req.method === 'POST') {
+      // AI 生成交接/归档说明——沿用元灵的模型（没绑就继承模型库里第一个可用的）
+      let body;
+      try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
+      const agentId = String(body.agentId || '');
+      const kind = body.kind === 'archive' ? 'archive' : 'handover';
+      const dir = config.agentDir(agentId);
+      if (!fs.existsSync(dir)) { sendJSON(res, 404, { error: L('找不到这个智能体', 'Agent not found') }); return; }
+      const metas = config.listAgents();
+      const msMeta = metas.find((a) => metasoul.isMetasoul(a));
+      let modelConf = msMeta ? config.getAgentModel(msMeta) : null;
+      if (!modelConf) {
+        modelConf = (config.readSettings().models || []).find((m) => m.baseUrl && m.model && (m.provider === 'local' || m.apiKey)) || null;
+      }
+      if (!modelConf) { sendJSON(res, 400, { error: L('元灵还没有可用模型——先在模型库配好一个', 'No usable model yet — configure one first') }); return; }
+      const read = (f, n) => { try { return fs.readFileSync(path.join(dir, f), 'utf8').slice(-n); } catch { return ''; } };
+      const soul = (() => { try { return fs.readFileSync(path.join(dir, 'SOUL.md'), 'utf8').slice(0, 1200); } catch { return ''; } })();
+      const mem = read('memory.md', 1500);
+      const hist = memory.parseHistory(memory.readHistory(dir)).slice(-10).map((e) => (e.who === '用户' ? '用户：' : 'AI：') + String(e.text || '').slice(0, 200)).join('\n').slice(-1200);
+      const en = isEn();
+      const sys = en
+        ? 'You are helping hand over / archive an AI companion agent. Output ONLY the requested note body — no headings, no explanations, no markdown fences. Write in warm, plain prose.'
+        : '你在协助一个 AI 陪伴型智能体的交接/归档。只输出说明正文本身——不要标题、不要解释、不要代码块围栏。语气平实温暖。';
+      const name = (metas.find((a) => a.id === agentId) || {}).name || agentId;
+      const ctx = '【智能体】' + name + '\n【人设节选】' + soul + '\n【记忆节选】' + mem + '\n【近期对话节选】' + hist;
+      const user = kind === 'handover'
+        ? (en
+          ? 'Write a handover note for this agent: its user is changing. Explain that past memories are real and may be naturally carried over, but the person in front of it now is a new beginning — do not treat the past user\'s experiences as the new user\'s. Around 200 words.\n\n' + ctx
+          : '为这个智能体写一封交接说明：它的用户要换了。告诉它：过去的记忆真实存在，可以自然沿用，但眼前的人是新的开始，不要把过去用户的经历当作眼前人的。200 字左右。\n\n' + ctx)
+        : (en
+          ? 'Write a memorial summary for this agent — a keepsake of its life so far: the bond, key moments, and what it meant. Around 300 words.\n\n' + ctx
+          : '为这个智能体写一份纪念摘要——它至此为止的一生：陪伴、关键的时刻、它意味着什么。300 字左右。\n\n' + ctx);
+      let out = '';
+      await adapter.chatStream({
+        modelConf,
+        messages: [{ role: 'system', content: sys }, { role: 'user', content: user }],
+        params: { temperature: 0.7, top_p: 0.9, maxReplyTokens: 900 },
+        think: false,
+        onDelta: (d) => { out += String(d || ''); },
+      });
+      out = out.replace(/<[\s\S]*?>/g, '').trim();
+      if (!out) { sendJSON(res, 502, { error: L('模型没有返回内容', 'Model returned nothing') }); return; }
+      sendJSON(res, 200, { draft: out.slice(0, 2500) });
+      return;
+    }
+    if (p === '/api/agents/handover-complete' && req.method === 'POST') {
+      let body;
+      try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
+      const dir = config.agentDir(String(body.agentId || ''));
+      const hf = path.join(dir, 'HANDOVER.md');
+      if (fs.existsSync(hf)) {
+        try {
+          fs.appendFileSync(path.join(dir, 'memory.md'), '\n【交接完成】' + new Date().toISOString().slice(0, 10) + '。交接期结束，说明已移除。\n');
+        } catch { /* 记忆追加失败不阻塞 */ }
+        fs.rmSync(hf, { force: true });
+      }
+      sendJSON(res, 200, { ok: true });
       return;
     }
     const m = p.match(/^\/api\/agents\/([^/]+)(\/(history|params|memory-warden|behavior|flags|catchphrases|files|clear|text-fields|model|reset|fork|variant))?$/);

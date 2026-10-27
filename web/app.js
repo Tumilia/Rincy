@@ -171,9 +171,26 @@ function renderAgents() {
     expBtn.title = t('common.export_agent');
     expBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      window.open('/api/agents/export?agentId=' + encodeURIComponent(a.id), '_blank');
+      openExportDialog(a.id);
     });
     item.append(expBtn);
+
+    // 交接期标记：一键完成交接（折一行进记忆并移除说明）
+    if (a.handover) {
+      const hoBtn = document.createElement('button');
+      hoBtn.className = 'icon-btn small';
+      hoBtn.textContent = '✓';
+      hoBtn.title = t('exp.complete');
+      hoBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        try {
+          await api('/api/agents/handover-complete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agentId: a.id }) });
+          toast(t('exp.done'));
+          refreshAgents();
+        } catch (err) { alert(err.message); }
+      });
+      item.append(hoBtn);
+    }
 
     // 元灵不能删（后端也会拒绝），只有普通智能体显示删除按钮
     if (!a.builtin) {
@@ -1137,6 +1154,76 @@ function bindAddModelDialog() {
     e.target.value = '';
   });
 
+  // ---------- 导出智能体：普通 / 交接 / 归档 ----------
+  const expState = { agentId: null, mode: 'normal' };
+  const EXP_DESC = { normal: 'exp.desc_normal', handover: 'exp.desc_handover', archive: 'exp.desc_archive' };
+  function openExportDialog(agentId) {
+    expState.agentId = agentId;
+    expState.mode = 'normal';
+    $$('#exp-mode-row .preset-card').forEach((c) => c.classList.toggle('active', c.dataset.mode === 'normal'));
+    $('#exp-desc').textContent = t(EXP_DESC.normal);
+    $('#exp-x-options').style.display = 'none';
+    $('#exp-note').value = '';
+    $('#exp-mode-dialog').showModal();
+  }
+  $$('#exp-mode-row .preset-card').forEach((card) => {
+    card.addEventListener('click', () => {
+      $$('#exp-mode-row .preset-card').forEach((c) => c.classList.remove('active'));
+      card.classList.add('active');
+      expState.mode = card.dataset.mode;
+      $('#exp-desc').textContent = t(EXP_DESC[expState.mode]);
+      $('#exp-x-options').style.display = expState.mode === 'normal' ? 'none' : '';
+      $('#exp-note').value = '';
+    });
+  });
+  $('#btn-exp-ai').addEventListener('click', async () => {
+    const btn = $('#btn-exp-ai');
+    btn.disabled = true;
+    const old = btn.textContent;
+    btn.textContent = t('exp.ai_working');
+    try {
+      const r = await api('/api/agents/draft', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agentId: expState.agentId, kind: expState.mode }),
+      });
+      $('#exp-note').value = r.draft || '';
+    } catch (err) { alert(err.message); } finally {
+      btn.disabled = false;
+      btn.textContent = old;
+    }
+  });
+  $('#btn-exp-go').addEventListener('click', async () => {
+    const payload = { agentId: expState.agentId, mode: expState.mode };
+    if (expState.mode !== 'normal') {
+      payload.note = $('#exp-note').value.trim();
+      if (!payload.note) { alert(t('exp.need_note')); return; }
+      payload.includeHistory = (document.querySelector('input[name="exp-hist"]:checked') || {}).value !== 'summary';
+    }
+    const btn = $('#btn-exp-go');
+    btn.disabled = true;
+    try {
+      const res = await fetch(base + '/api/agents/export', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j.error || 'HTTP ' + res.status);
+      }
+      const cd = res.headers.get('Content-Disposition') || '';
+      const fname = (cd.match(/filename="([^"]+)"/) || [])[1] || 'rincy-agent.tar';
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = fname;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      $('#export-mode-dialog').close();
+    } catch (err) { alert(err.message); } finally { btn.disabled = false; }
+  });
+  // ---------- 添加模型 ----------
   // 提供商选择 → 预填接口地址（全部字段仍可手改）
   $('#am-provider').addEventListener('change', (e) => {
     const opt = e.target.selectedOptions[0];
