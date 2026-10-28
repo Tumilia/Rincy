@@ -29,6 +29,20 @@
 - ❌ 本体更新时重发没变的 APK（lite/full 内嵌载荷随启动器自己的版本走）
 - ❌ 已发布 release 不原地改资产；换二进制时**删除重发**（新 patch 版）
 
+## 启动器发布：内嵌最新版本体（1.2.10 起）
+
+- **每次发启动器，构建前把最新载荷 release zip 塞进两个 flavor 的 assets**：
+  `cp rincy-payload-X.Y.Z.zip app/src/full/assets/payload.zip`（lite 同路径已有，覆盖）
+- 首次运行解出即用，不用再手动导载荷；载荷升级仍以应用内升级为准
+- 启动器 APK 自身版本照旧走自己的 x.y.z
+
+## WebView 缓存纪律（1.2.10 起）
+
+- 加载 URL 一律带缓存击穿参数：`/?lv=<启动器版本>-n<节点启动时间戳>`（RincyServer.startedAt）
+- 节点每次重启 URL 必变 → 文档必新鲜；刷新按钮=带 buster 重载，不是裸 reload
+- 载荷侧：静态文件带 ETag（304 重验证）+ 新页面元素一律自带"DOM 缺失就地建"自愈
+- 资产引用带 `?v=<载荷版本>`（每次发版必改）
+
 ## lite 变体备注
 
 - 包名 `com.rincy.launcher.lite`，libnode（nodejs-mobile v18.20.4）进程内嵌入，无 bootstrap
