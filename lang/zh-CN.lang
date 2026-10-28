@@ -284,3 +284,5 @@ exp.go = 导出
 exp.complete = 完成交接（说明折入记忆并移除）
 exp.done = 交接完成
 exp.need_note = 先写说明（AI 生成或手写）
+
+exp.ai_req_ph = 对生成的要求（可选：字数、重点、语气…）

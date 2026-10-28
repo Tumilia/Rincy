@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Rincy</title>
-<link rel="stylesheet" href="/style.css?v=1.9.3">
+<link rel="stylesheet" href="/style.css?v=1.9.4">
 </head>
 <body>
 <div class="app" id="app">
@@ -385,6 +385,7 @@
       <label class="exp-radio"><input type="radio" name="exp-hist" value="full" checked><span data-i18n="exp.hist_full">附完整聊天记录</span></label>
       <label class="exp-radio"><input type="radio" name="exp-hist" value="summary"><span data-i18n="exp.hist_summary">只附记忆摘要</span></label>
     </div>
+    <input class="field" id="exp-ai-req" data-i18n-ph="exp.ai_req_ph" placeholder="对生成的要求（可选：字数、重点、语气…）" style="margin-bottom:6px">
     <textarea class="field" id="exp-note" rows="5" data-i18n-ph="exp.note_ph" placeholder="说明内容（AI 生成或手写，可再编辑）"></textarea>
   </div>
   <div class="dialog-btns">
@@ -457,6 +458,6 @@ setTimeout(function () {
   if (miss.length) window.__bootErr('内核过旧：缺少 ' + miss.join(', ') + '。请更新「系统 WebView」或系统。Engine too old: missing ' + miss.join(', ') + ' — update your system WebView or OS.');
 }, 300);
 </script>
-<script src="/app.js?v=1.9.3"></script>
+<script src="/app.js?v=1.9.4"></script>
 </body>
 </html>

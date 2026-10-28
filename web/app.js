@@ -1117,7 +1117,22 @@ const EXP_DESC = { normal: 'exp.desc_normal', handover: 'exp.desc_handover', arc
 // 对话框自愈：设备上的 index.html 可能是旧缓存（新对话框 DOM 缺失）。
 // 缺就就地建一份（标记直接填当前语言的译文），让功能不依赖文档缓存的新鲜度。
 function ensureExportDialog() {
-  if ($('#export-mode-dialog')) return;
+  let d = $('#export-mode-dialog');
+  if (!d) {
+    buildExportDialog();
+    bindExportDialog();
+    $('#export-mode-dialog').dataset.bound = '1';
+    return;
+  }
+  // 静态页面自带的对话框此前一次都不绑（绑定只挂在自愈新建分支）——
+  // 交接/归档/AI生成/导出全部按不动（1.9.3 实测）。幂等补绑。
+  if (!d.dataset.bound) {
+    bindExportDialog();
+    d.dataset.bound = '1';
+  }
+}
+
+function buildExportDialog() {
   document.body.insertAdjacentHTML('beforeend', '<dialog id="export-mode-dialog">' +
     '<h3>' + t('exp.title') + '</h3>' +
     '<div class="preset-row" id="exp-mode-row">' +
@@ -1132,6 +1147,7 @@ function ensureExportDialog() {
     '<label class="exp-radio"><input type="radio" name="exp-hist" value="full" checked><span>' + t('exp.hist_full') + '</span></label>' +
     '<label class="exp-radio"><input type="radio" name="exp-hist" value="summary"><span>' + t('exp.hist_summary') + '</span></label>' +
     '</div>' +
+    '<input class="field" id="exp-ai-req" placeholder="' + t('exp.ai_req_ph') + '" style="margin-bottom:6px">' +
     '<textarea class="field" id="exp-note" rows="5" placeholder="' + t('exp.note_ph') + '"></textarea>' +
     '</div>' +
     '<div class="dialog-btns">' +
@@ -1149,6 +1165,7 @@ function openExportDialog(agentId) {
   $('#exp-desc').textContent = t(EXP_DESC.normal);
   $('#exp-x-options').style.display = 'none';
   $('#exp-note').value = '';
+  if ($('#exp-ai-req')) $('#exp-ai-req').value = '';
   $('#export-mode-dialog').showModal();
 }
 function bindExportDialog() {
@@ -1171,7 +1188,7 @@ $('#btn-exp-ai').addEventListener('click', async () => {
     const r = await api('/api/agents/draft', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ agentId: expState.agentId, kind: expState.mode }),
+      body: JSON.stringify({ agentId: expState.agentId, kind: expState.mode, req: (($('#exp-ai-req') || {}).value || '').trim() }),
     });
     $('#exp-note').value = r.draft || '';
   } catch (err) { alert(err.message); } finally {
@@ -1180,6 +1197,7 @@ $('#btn-exp-ai').addEventListener('click', async () => {
   }
 });
 $('#btn-exp-go').addEventListener('click', async () => {
+  const base = (typeof apiBase === 'function') ? apiBase() : ''; // base 是各 handler 的局部量，这里也要自带
   const payload = { agentId: expState.agentId, mode: expState.mode };
   if (expState.mode !== 'normal') {
     payload.note = $('#exp-note').value.trim();

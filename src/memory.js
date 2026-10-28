@@ -29,11 +29,19 @@ function clip(s, n) {
   return t.length > n ? t.slice(0, n) : t;
 }
 
+// 存档条目正文里的 "## [..]" 会被 parseHistory 误认成条目头——
+// 用户消息里粘贴/书写这种行（比如引用聊天存档本身）会在重生成裁剪时
+// 被拆条甚至吃掉（1.9.3 前"重新生成时用户消息有概率消失"的老 bug）。
+// 写入时在 ## 后塞一个零宽空格，视觉不变、解析不再命中。
+function escapeEntryText(t) {
+  return String(t || '').replace(/^## (?=\[)/gm, '##\u200b ');
+}
+
 // ① 完整本地存档：追加一条消息（人类可读的 Markdown，用户可直接打开看）
 function appendHistory(agentDir, who, text, thought) {
   try {
     fs.mkdirSync(path.dirname(historyFile(agentDir)), { recursive: true });
-    let block = `\n## [${now()}] ${who}\n\n${text || ''}\n`;
+    let block = `\n## [${now()}] ${who}\n\n${escapeEntryText(text)}\n`;
     // 深度思考的过程以 ```思考 围栏跟在本次回答后面，一并入档
     if (thought) block += `\n\`\`\`思考\n${thought}\n\`\`\`\n`;
     fs.appendFileSync(historyFile(agentDir), block, 'utf8');
@@ -56,9 +64,10 @@ function parseHistory(md) {
   let cur = null, inThought = false;
   for (const line of String(md).split('\n')) {
     const m = line.match(/^## \[([^\]]*)\] (.+)$/);
-    if (m) {
+    const who = m ? m[2].trim() : '';
+    if (m && (who === '用户' || who === 'AI')) {
       if (cur) out.push(cur);
-      cur = { ts: m[1], who: m[2].trim(), text: '', thought: '' };
+      cur = { ts: m[1], who, text: '', thought: '' };
       inThought = false;
     } else if (cur) {
       const t = line.trim();

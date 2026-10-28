@@ -619,13 +619,15 @@ const server = http.createServer(async (req, res) => {
         : '你在协助一个 AI 陪伴型智能体的交接/归档。只输出说明正文本身——不要标题、不要解释、不要代码块围栏。语气平实温暖。';
       const name = (metas.find((a) => a.id === agentId) || {}).name || agentId;
       const ctx = '【智能体】' + name + '\n【人设节选】' + soul + '\n【记忆节选】' + mem + '\n【近期对话节选】' + hist;
+      const req = String(body.req || '').trim().slice(0, 300);
+      const reqLine = req ? (en ? '\n\nUser requirements for this note: ' + req : '\n\n用户对这份说明的要求：' + req) : '';
       const user = kind === 'handover'
         ? (en
           ? 'Write a handover note for this agent: its user is changing. Explain that past memories are real and may be naturally carried over, but the person in front of it now is a new beginning — do not treat the past user\'s experiences as the new user\'s. Around 200 words.\n\n' + ctx
-          : '为这个智能体写一封交接说明：它的用户要换了。告诉它：过去的记忆真实存在，可以自然沿用，但眼前的人是新的开始，不要把过去用户的经历当作眼前人的。200 字左右。\n\n' + ctx)
+          : '为这个智能体写一封交接说明：它的用户要换了。告诉它：过去的记忆真实存在，可以自然沿用，但眼前的人是新的开始，不要把过去用户的经历当作眼前人的。200 字左右。\n\n' + ctx + reqLine)
         : (en
           ? 'Write a memorial summary for this agent — a keepsake of its life so far: the bond, key moments, and what it meant. Around 300 words.\n\n' + ctx
-          : '为这个智能体写一份纪念摘要——它至此为止的一生：陪伴、关键的时刻、它意味着什么。300 字左右。\n\n' + ctx);
+          : '为这个智能体写一份纪念摘要——它至此为止的一生：陪伴、关键的时刻、它意味着什么。300 字左右。\n\n' + ctx + reqLine);
       let out = '';
       await adapter.chatStream({
         modelConf,
