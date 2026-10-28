@@ -1378,8 +1378,7 @@ async function loadHistory() {
   const bubbles = [];
   for (const line of String(history).split('\n')) {
     const m = line.match(/^## \[([^\]]*)\] (.+)$/);
-    const who = m ? m[2].trim() : '';
-    if (m && (who === '用户' || who === 'AI')) { if (cur) bubbles.push(cur); cur = { who, text: '', thought: '' }; inThought = false; continue; }
+    if (m) { if (cur) bubbles.push(cur); cur = { who: m[2].trim(), text: '', thought: '' }; inThought = false; continue; }
     if (!cur) continue;
     // 存档里的思考过程包在 ```思考 围栏里——必须单独归入 thought，
     // 否则刷新后思考内容会被当成正文拼到回答末尾（还渲染成代码框）
@@ -1398,6 +1397,11 @@ async function loadHistory() {
     const vm = variants && variants[String(aiN)];
     addBubble('ai', b.text, { thought: b.thought, variants: vm, aiN });
   }
+  // 服务端断点：半截回复渲染成最后一颗 AI 气泡——
+  // 否则 DOM 结尾是用户气泡，"重新生成"会把用户消息当最后一颗删掉（1.10.0 实测）
+  if (state.breakpoint && !liveBubble) {
+    addBubble('ai', state.breakpoint.full, { thought: state.breakpoint.thought });
+  }
   if (liveBubble) {
     // 直播气泡接回末尾（进行中的回复还没进磁盘历史，挂在最后正是它的位置）
     msgs.append(liveBubble);
@@ -1411,7 +1415,6 @@ async function loadHistory() {
   refreshChatUiState();
   updateChatActions();
 }
-// 说明：正文里的裸 "## [..]" 行（旧档）在上方已按普通文本处理，不再拆条
 
 // 只有用户已在底部附近（距底 <50px）时才自动滚到底——往上翻不打断
 function stickToBottom() {
@@ -1568,15 +1571,18 @@ async function send(opts = {}) {
     input.value = '';
     // 编辑模式：先在 DOM 里移除被替换的上一组气泡（用户+AI），再放编辑后的消息
     if (editing) {
-      const bubbles = $$('#chat-messages .bubble');
-      if (bubbles.length >= 2) { bubbles[bubbles.length - 1].remove(); bubbles[bubbles.length - 2].remove(); }
-      else if (bubbles.length === 1) bubbles[0].remove();
+      // 类型守卫：分别删最后一颗 AI 气泡和最后一颗用户气泡，绝不错删
+      let last = $$('#chat-messages .bubble.ai').pop();
+      if (last) last.remove();
+      last = $$('#chat-messages .bubble.me').pop();
+      if (last) last.remove();
     }
     addBubble('me', text);
   } else {
-    // 重生成：把最后一颗 AI 气泡从 DOM 里拿掉，新的回答原地长出来
-    const bubbles = $$('#chat-messages .bubble');
-    if (bubbles.length) bubbles[bubbles.length - 1].remove();
+    // 重生成：只删最后一颗 AI 气泡，新的回答原地长出来。
+    // 类型守卫：断点期/回复失败时 DOM 结尾可能是用户气泡——绝不能删用户的（1.10.0 实测）
+    const aiBubbles = $$('#chat-messages .bubble.ai');
+    if (aiBubbles.length) aiBubbles[aiBubbles.length - 1].remove();
   }
 
   const rec = { abort: null, aiBubble: null, full: '', stopRequested: false, waitingTimer: null, finished: false };

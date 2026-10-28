@@ -64,10 +64,12 @@ function parseHistory(md) {
   let cur = null, inThought = false;
   for (const line of String(md).split('\n')) {
     const m = line.match(/^## \[([^\]]*)\] (.+)$/);
-    const who = m ? m[2].trim() : '';
-    if (m && (who === '用户' || who === 'AI')) {
+    if (m) {
+      // 条目头写的是角色名（用户 / 智能体名）——只要是头就是一条新条目。
+      // 防注入不在这里（写入侧 escapeEntryText 已把正文里的 "## [" 转义），
+      // 1.9.4 曾在这里收紧成只认 用户/AI，结果所有智能体的回复都被黏进用户消息（1.10.1 回退）。
       if (cur) out.push(cur);
-      cur = { ts: m[1], who, text: '', thought: '' };
+      cur = { ts: m[1], who: m[2].trim(), text: '', thought: '' };
       inThought = false;
     } else if (cur) {
       const t = line.trim();
