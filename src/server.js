@@ -145,9 +145,9 @@ function buildMessages(meta, text) {
 // 聊天（SSE 流式）
 async function handleChat(req, res) {
   let body;
-  try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: '请求格式不对' }); return; }
+  try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
   const meta = body?.agentId ? config.readAgent(body.agentId) : null;
-  if (!meta) { sendJSON(res, 404, { error: '找不到这个智能体' }); return; }
+  if (!meta) { sendJSON(res, 404, { error: L('找不到这个智能体', 'Agent not found') }); return; }
   const regenerate = !!body?.regenerate; // 重生成：同一条用户消息换个回答
   const editing = !!body?.edit;          // 修改输入：替换上一条用户消息及其回复
   let text = String(body?.message || '').trim();
@@ -161,13 +161,13 @@ async function handleChat(req, res) {
     // 去掉末尾的 AI 回复，用最后一条用户消息重新生成（不新增用户消息）
     memory.popLastAI(dir);
     text = memory.lastUserText(dir);
-    if (!text) { sendJSON(res, 400, { error: '没有可重生成的内容' }); return; }
+    if (!text) { sendJSON(res, 400, { error: L('没有可重生成的内容', 'Nothing to regenerate') }); return; }
   } else if (editing) {
     // 去掉最后一条用户消息及其后的 AI 回复，用编辑后的文本重发
-    if (!text) { sendJSON(res, 400, { error: '消息不能为空' }); return; }
+    if (!text) { sendJSON(res, 400, { error: L('消息不能为空', 'Message is empty') }); return; }
     memory.popUserAndAfter(dir);
   } else if (!text) {
-    sendJSON(res, 400, { error: '消息不能为空' }); return;
+    sendJSON(res, 400, { error: L('消息不能为空', 'Message is empty') }); return;
   }
 
   // ① 用户消息进完整本地存档（聊天框记录的来源；只是不发给 API，除非孟婆关闭）
@@ -386,7 +386,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (p === '/api/agents' && req.method === 'POST') {
       let body;
-      try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: '请求格式不对' }); return; }
+      try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
       try { sendJSON(res, 200, { ok: true, agent: config.createAgent(body || {}) }); }
       catch (e) { sendJSON(res, 400, { error: e.message }); }
       return;
@@ -658,7 +658,7 @@ const server = http.createServer(async (req, res) => {
       const id = decodeURIComponent(m[1]);
       const action = m[3] || null;
       const meta = config.readAgent(id);
-      if (!meta) { sendJSON(res, 404, { error: '找不到这个智能体' }); return; }
+      if (!meta) { sendJSON(res, 404, { error: L('找不到这个智能体', 'Agent not found') }); return; }
 
       if (action === 'history' && req.method === 'GET') {
         // 查看历史存档（界面"查看历史存档"入口；受 history.visible 控制）
@@ -668,7 +668,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (action === 'params' && req.method === 'POST') {
         let body;
-        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: '请求格式不对' }); return; }
+        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
         const next = config.updateAgent(id, { params: body || {} });
         memory.rebuildMemory(config.agentDir(id), next); // context_recent_count 变了，重建分层
         sendJSON(res, 200, { ok: true, agent: next });
@@ -676,7 +676,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (action === 'memory-warden' && req.method === 'POST') {
         let body;
-        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: '请求格式不对' }); return; }
+        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
         const next = config.updateAgent(id, { memory_warden: body || {} });
         memory.rebuildMemory(config.agentDir(id), next);
         sendJSON(res, 200, { ok: true, agent: next });
@@ -684,14 +684,14 @@ const server = http.createServer(async (req, res) => {
       }
       if (action === 'behavior' && req.method === 'POST') {
         let body;
-        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: '请求格式不对' }); return; }
+        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
         const next = config.updateAgent(id, { behavior: body || {} }); // 重渲染 AGENTS.md
         sendJSON(res, 200, { ok: true, agent: next });
         return;
       }
       if (action === 'flags' && req.method === 'POST') {
         let body;
-        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: '请求格式不对' }); return; }
+        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
         const patch = {};
         if (body && typeof body.self_edit === 'boolean') patch.soul = { self_edit: body.self_edit };
         if (body && typeof body.history_visible === 'boolean') patch.history = { visible: body.history_visible };
@@ -702,7 +702,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (action === 'catchphrases' && req.method === 'POST') {
         let body;
-        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: '请求格式不对' }); return; }
+        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
         const list = [...(meta.catchphrases || [])];
         const text = String(body?.text || '').trim();
         if (body?.action === 'add' && text) {
@@ -720,7 +720,7 @@ const server = http.createServer(async (req, res) => {
       if (action === 'text-fields' && req.method === 'POST') {
         // 文字配置统一接口：按 field 写对应 md 文件
         let body;
-        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: '请求格式不对' }); return; }
+        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
         const mapping = {
           name: 'name',
           description: 'description',
@@ -743,7 +743,7 @@ const server = http.createServer(async (req, res) => {
       if (action === 'model' && req.method === 'POST') {
         // 给当前对话选模型（模型库里的 model_id）
         let body;
-        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: '请求格式不对' }); return; }
+        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
         const mid = String(body?.modelId || '');
         const models = config.readSettings().models;
         if (!mid) { sendJSON(res, 400, { error: '请先选一个模型' }); return; }
@@ -767,7 +767,7 @@ const server = http.createServer(async (req, res) => {
       if (action === 'variant' && req.method === 'POST') {
         // 切换某条 AI 回复的历史版本（回复分支浏览）：原地替换存档条目并重建记忆
         let body;
-        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: '请求格式不对' }); return; }
+        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
         const n = Number(body && body.n), idx = Number(body && body.idx);
         const agentDir = config.agentDir(id);
         const list = memory.loadVariants(agentDir)[String(n)];
@@ -821,7 +821,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET') { sendJSON(res, 200, { settings: config.readSettings() }); return; }
       if (req.method === 'POST') {
         let body;
-        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: '请求格式不对' }); return; }
+        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
         sendJSON(res, 200, { ok: true, settings: config.writeSettings(body || {}) });
         return;
       }
@@ -867,7 +867,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST') {
         // 全局设置里添加一个模型
         let body;
-        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: '请求格式不对' }); return; }
+        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
         const m = config.addModel(body || {});
         sendJSON(res, 200, { ok: true, model: m });
         return;
@@ -882,7 +882,7 @@ const server = http.createServer(async (req, res) => {
     if (mm && (req.method === 'PUT' || req.method === 'PATCH')) {
       // 修改模型
       let body;
-      try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: '请求格式不对' }); return; }
+      try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
       try {
         const m = config.updateModel(decodeURIComponent(mm[1]), body || {});
         sendJSON(res, 200, { ok: true, model: m });

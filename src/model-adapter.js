@@ -25,8 +25,14 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, sig
   const apiKey = String(mc.apiKey || '');
   const model = String(mc.model || '');
 
-  if (!model) throw new Error('这个对话还没选好模型。先在左边设置里挑一个，再聊。');
-  if (provider === 'cloud' && !apiKey) throw new Error('这个云端模型还没填密钥。先在设置里补上，再聊。');
+  // 报错跟随界面语言（英文界面绝不漏中文）；这两条会进重试提示，所以必须在源头双语
+  const en = (() => { try { return require('./config').readSettings().language === 'en-US'; } catch { return false; } })();
+  if (!model) throw new Error(en
+    ? 'No model selected for this chat. Pick one in Settings on the left first.'
+    : '这个对话还没选好模型。先在左边设置里挑一个，再聊。');
+  if (provider === 'cloud' && !apiKey) throw new Error(en
+    ? 'This cloud model has no API key yet. Fill it in Settings first.'
+    : '这个云端模型还没填密钥。先在设置里补上，再聊。');
 
   const body = {
     model,

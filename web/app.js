@@ -10,7 +10,8 @@ const app = $('#app');
 const state = { agents: [], currentId: null, paramDefs: [], settings: null, params: {}, agent: null };
 
 // ---------- i18n：.lang 语言包（内置 zh-CN/en-US + 用户导入） ----------
-// 字典 = 内置 zh-CN 打底 + 当前语言覆盖；缺键时回落中文，再回落键名
+// 字典 = 当前语言覆盖 + en-US 打底；缺键回落英文，再回落键名。
+// 纪律（用户定）：宁可裸英文，不能裸中文——英文界面绝不允许漏出中文。
 const i18nState = { lang: 'zh-CN', dict: {}, base: {} };
 
 function t(key, vars) {
@@ -23,7 +24,7 @@ async function loadLangDict(code) {
   i18nState.lang = code || 'zh-CN';
   const [cur, base] = await Promise.all([
     api('/api/langs/' + encodeURIComponent(i18nState.lang)).catch(() => ({ dict: {} })),
-    api('/api/langs/zh-CN').catch(() => ({ dict: {} })),
+    api('/api/langs/en-US').catch(() => ({ dict: {} })), // 底座永远是英文：缺键漏英文不漏中文
   ]);
   i18nState.dict = cur.dict || {};
   i18nState.base = base.dict || {};
@@ -1148,7 +1149,7 @@ function openExportDialog(agentId) {
   $('#exp-desc').textContent = t(EXP_DESC.normal);
   $('#exp-x-options').style.display = 'none';
   $('#exp-note').value = '';
-  $('#exp-mode-dialog').showModal();
+  $('#export-mode-dialog').showModal();
 }
 function bindExportDialog() {
 $$('#exp-mode-row .preset-card').forEach((card) => {

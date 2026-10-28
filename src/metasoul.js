@@ -12,7 +12,7 @@ const path = require('path');
 const METASOUL_ID = 'metasoul';
 // 历史遗留 id：曾短暂改用过 'agent-meta'，启动时自动改名迁回
 const LEGACY_IDS = ['agent-meta'];
-const METASOUL_NAME = '元灵';
+const METASOUL_NAME = '元灵 | Metasoul';
 
 // 写回白名单：这些文件允许元灵改
 const WRITABLE_FILES = ['SOUL.md', 'AGENTS.md', 'IDENTITY.md', 'memory.md'];
@@ -218,7 +218,7 @@ function applyOps(ops, config, actor) {
       }
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, w.content, 'utf8');
-      if (personaBefore) config.logPersonaChanges(target, personaBefore, config.capturePersona(dir), actor || '元灵');
+      if (personaBefore) config.logPersonaChanges(target, personaBefore, config.capturePersona(dir), actor || METASOUL_NAME);
       applied.push({ op: 'write', agent: w.agent, name: target.name, file: rel });
     } catch (e) {
       errors.push({
