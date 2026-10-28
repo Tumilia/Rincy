@@ -286,3 +286,5 @@ exp.done = 交接完成
 exp.need_note = 先写说明（AI 生成或手写）
 
 exp.ai_req_ph = 对生成的要求（可选：字数、重点、语气…）
+
+chat.continue = ▶ 继续

@@ -286,3 +286,5 @@ exp.done = Handover completed
 exp.need_note = Write a note first (AI or by hand)
 
 exp.ai_req_ph = Requirements for the draft (optional: length, focus, tone…)
+
+chat.continue = ▶ Continue

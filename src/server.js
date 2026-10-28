@@ -154,7 +154,15 @@ async function handleChat(req, res) {
   const dir = config.agentDir(meta.id);
   const isSoul = metasoul.isMetasoul(meta);
 
-  if (regenerate) {
+  const continuing = !!body?.continue; // 续写：从断点接着说（主动/被动中断后的断点都在服务端）
+  let bpFull = '', bpThought = '';
+  if (continuing) {
+    const bp = memory.readBreakpoint(dir);
+    if (!bp) { sendJSON(res, 400, { error: L('没有可继续的断点', 'No breakpoint to continue') }); return; }
+    bpFull = String(bp.full || '');
+    bpThought = String(bp.thought || '');
+    text = '';
+  } else if (regenerate) {
     // 重生成前：把当前这条回答登记进它的版本表（回复分支浏览的数据来源）
     const before = memory.parseHistory(memory.readHistory(dir)).filter((e) => e.who !== '用户');
     if (before.length) memory.syncVariant(dir, before.length, before[before.length - 1]);
@@ -172,9 +180,15 @@ async function handleChat(req, res) {
 
   // ① 用户消息进完整本地存档（聊天框记录的来源；只是不发给 API，除非孟婆关闭）
   // （重生成模式不新增存档——用户消息本来就在）
-  if (!regenerate) memory.appendHistory(dir, '用户', text);
+  if (!regenerate && !continuing) memory.appendHistory(dir, '用户', text);
 
   const messages = buildMessages(meta, text);
+  if (continuing) {
+    // 行业通行做法（ChatGPT Continue generating / SillyTavern Continue）：
+    // 半截回复作为最后一条 assistant 消息回传，指示"接着说，别重复"，续文拼回同一条。
+    messages.push({ role: 'assistant', content: bpFull });
+    messages.push({ role: 'user', content: L('继续：从你刚才停下的地方接着说，不要重复已经说过的内容。', 'Continue from where you stopped. Do not repeat what you already said.') });
+  }
   // 元灵：system prompt 末尾追加所有其它智能体的内容快照 + 写回协议
   if (isSoul) {
     messages[0].content += '\n\n' + metasoul.buildSnapshot(config) + '\n\n' + metasoul.protocolBlock();
@@ -238,8 +252,18 @@ async function handleChat(req, res) {
   }, 15000);
   const stopHeartbeat = () => clearInterval(heartbeat);
   res.on('close', stopHeartbeat);
+  res.on('close', () => { if (!res.writableEnded) flushBp('disconnected'); });
 
-  let full = '', thoughtText = '';
+  let full = '', thoughtText = '', roundBuf = '', prevRoundsFull = '';
+  // 断点落盘：主动停止/断连/报错/进程被杀都能恢复。流式期间节流写入（1.2s），
+  // 断连与异常路径立即写。断点不进 chat.md——完成后才整条入档，存档永远干净。
+  const flushBp = (reason) => {
+    const totalFull = (continuing ? bpFull : '') + prevRoundsFull + roundBuf;
+    if (!String(totalFull).trim()) return;
+    try {
+      memory.writeBreakpoint(dir, { full: totalFull, thought: (continuing ? bpThought : '') + thoughtText, reason });
+    } catch { /* 断点写失败不影响主流程 */ }
+  };
   let applied = []; // 元灵写回结果（循环外声明：done 事件要用）
   const extraMsgs = []; // 搜索轮的回填消息（assistant 原文 + user 搜索结果），逐轮累积
   // 联网过程记录：既推给前端思考区，也累积进思考围栏（chat.md 存档）
@@ -253,13 +277,20 @@ async function handleChat(req, res) {
       roundMessages.push(...extraMsgs);
 
       let roundFull = '';
+      let lastBpFlush = 0;
+      roundBuf = '';
       roundFull = await chatResilient({
         modelConf,
         messages: roundMessages,
         params,
         think: thinkOn,
         signal: upstreamAbort.signal,
-        onDelta: (d) => send('delta', { text: d }),
+        onDelta: (d) => {
+          roundBuf += d;
+          send('delta', { text: d });
+          const n = Date.now();
+          if (n - lastBpFlush > 1200) { lastBpFlush = n; flushBp('streaming'); }
+        },
         onThought: (t) => { thoughtText += t; send('thought', { text: t }); },
       }, note);
 
@@ -308,6 +339,7 @@ async function handleChat(req, res) {
             ? found.join('\n\n') + '\n\n（以上是刚查到的实时内容。请基于它们正式回答用户最初的问题，引用事实时附来源链接；不要再输出 search/open 块。）'
             : '（联网没有成功：' + fails.join('；') + '。请直接根据你已有的知识正式回答，不要再输出 search/open 块。）',
         });
+        prevRoundsFull += roundFull;
         continue; // 带着结果再生成一轮
       }
 
@@ -316,13 +348,18 @@ async function handleChat(req, res) {
       break;
     }
     // ② 回复完成后：AI 回复（连同思考过程）进完整存档，并登记进版本表
-    memory.appendHistory(dir, meta.name, full, thoughtText);
+    // 续写模式：断点全文 + 续文合成一条完整消息入档，然后清掉断点
+    const totalFull = continuing ? bpFull + full : full;
+    if (totalFull.trim() || thoughtText.trim()) {
+      memory.appendHistory(dir, meta.name, totalFull, ((continuing ? bpThought : '') + thoughtText) || undefined);
+    }
+    memory.clearBreakpoint(dir);
     const after = memory.parseHistory(memory.readHistory(dir)).filter((e) => e.who !== '用户');
     if (after.length) memory.syncVariant(dir, after.length, after[after.length - 1]);
-    send('done', { full, applied });
+    send('done', { full: totalFull, applied });
   } catch (e) {
-    // 失败不吞消息：人话报错发到流里，聊天框照常显示
-    send('error', { message: e.message || '出了点问题，稍后再试' });
+    flushBp(upstreamAbort.signal.aborted ? 'stopped' : 'error'); // 主动/被动中断都保断点
+    send('error', { message: e.message || L('出了点问题，稍后再试', 'Something went wrong, try again later') });
   }
   stopHeartbeat();
   // 无论成败都重建 memory.md——存档是最新的，分层记忆跟着走
@@ -665,7 +702,7 @@ const server = http.createServer(async (req, res) => {
       if (action === 'history' && req.method === 'GET') {
         // 查看历史存档（界面"查看历史存档"入口；受 history.visible 控制）
         if (meta.history && meta.history.visible === false) { sendJSON(res, 403, { error: '这个智能体关闭了历史存档查看' }); return; }
-        sendJSON(res, 200, { history: memory.readHistory(config.agentDir(id)), variants: memory.variantMeta(config.agentDir(id)) });
+        sendJSON(res, 200, { history: memory.readHistory(config.agentDir(id)), variants: memory.variantMeta(config.agentDir(id)), breakpoint: memory.readBreakpoint(config.agentDir(id)) });
         return;
       }
       if (action === 'params' && req.method === 'POST') {

@@ -132,6 +132,26 @@ function popUserAndAfter(agentDir) {
   }
 }
 
+// ---------- 断点（中断续写）----------
+// 半截回复存在 history/breakpoint.json，不进 chat.md——
+// 完成才入档，存档永远干净；重启后继续按钮仍可用。
+function breakpointFile(agentDir) { return path.join(agentDir, 'history', 'breakpoint.json'); }
+function readBreakpoint(agentDir) {
+  try {
+    const b = JSON.parse(fs.readFileSync(breakpointFile(agentDir), 'utf8'));
+    return b && String(b.full || '').trim() ? { full: String(b.full), thought: String(b.thought || ''), ts: b.ts, reason: b.reason } : null;
+  } catch { return null; }
+}
+function writeBreakpoint(agentDir, bp) {
+  try {
+    fs.mkdirSync(path.dirname(breakpointFile(agentDir)), { recursive: true });
+    fs.writeFileSync(breakpointFile(agentDir), JSON.stringify({ full: String(bp.full || ''), thought: String(bp.thought || ''), ts: new Date().toISOString(), reason: bp.reason || '' }), 'utf8');
+  } catch { /* 断点写失败不影响主流程 */ }
+}
+function clearBreakpoint(agentDir) {
+  try { fs.rmSync(breakpointFile(agentDir), { force: true }); } catch { /* 忽略 */ }
+}
+
 // ①½ 中期记忆的模型真摘要（孟婆毕业版，毕业它自己注释里"后续接模型摘要"的 TODO）：
 //   - 覆盖进度存 mid-summary.json（covered = 已摘要的中期条数，lastTs = 最后一条的时间戳）
 //   - 每凑满 BATCH 条新中期对话才滚动融合一次（平时不花模型钱；回复永不等待它）
@@ -324,4 +344,5 @@ function variantMeta(agentDir) {
   return out;
 }
 
-module.exports = { appendHistory, readHistory, parseHistory, writeHistory, lastUserText, popLastAI, popUserAndAfter, rebuildMemory, readMemory, clearHistory, loadVariants, saveVariants, syncVariant, replaceEntryByAIIndex, variantMeta, updateMidSummary, readMidSummary };
+module.exports = {
+  readBreakpoint, writeBreakpoint, clearBreakpoint, appendHistory, readHistory, parseHistory, writeHistory, lastUserText, popLastAI, popUserAndAfter, rebuildMemory, readMemory, clearHistory, loadVariants, saveVariants, syncVariant, replaceEntryByAIIndex, variantMeta, updateMidSummary, readMidSummary };

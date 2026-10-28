@@ -1315,6 +1315,8 @@ function lastUserBubbleText() {
 function updateChatActions() {
   const row = $('#chat-actions');
   if (row) row.hidden = isReplying(state.currentId) || $$('#chat-messages .bubble').length === 0;
+  const cont = $('#btn-continue');
+  if (cont) cont.hidden = !state.breakpoint || isReplying(state.currentId);
 }
 function cancelEdit() {
   editingLast = false;
@@ -1322,8 +1324,9 @@ function cancelEdit() {
   if (hint) { hint.hidden = true; hint.innerHTML = ''; }
 }
 function bindChatActions() {
-  const regen = $('#btn-regen'), editBtn = $('#btn-edit-last');
+  const regen = $('#btn-regen'), editBtn = $('#btn-edit-last'), contBtn = $('#btn-continue');
   if (regen) regen.addEventListener('click', () => { if (!isReplying(state.currentId)) send({ regenerate: true }); });
+  if (contBtn) contBtn.addEventListener('click', () => { if (!isReplying(state.currentId)) send({ continue: true }); });
   if (editBtn) editBtn.addEventListener('click', () => {
     if (isReplying(state.currentId)) return;
     const lastText = lastUserBubbleText();
@@ -1367,14 +1370,16 @@ async function loadHistory() {
   const rec = streams.get(state.currentId);
   const liveBubble = (rec && !rec.finished && rec.aiBubble) ? rec.aiBubble.div : null;
   if (liveBubble) liveBubble.remove();
-  const { history, variants } = await api(`/api/agents/${state.currentId}/history`).catch(() => ({ history: '', variants: {} }));
+  const { history, variants, breakpoint } = await api(`/api/agents/${state.currentId}/history`).catch(() => ({ history: '', variants: {}, breakpoint: null }));
+  state.breakpoint = breakpoint || null; // 服务端断点（中断续写用）
   const msgs = $('#chat-messages');
   msgs.innerHTML = '';
   let cur = null, inThought = false;
   const bubbles = [];
   for (const line of String(history).split('\n')) {
     const m = line.match(/^## \[([^\]]*)\] (.+)$/);
-    if (m) { if (cur) bubbles.push(cur); cur = { who: m[2].trim(), text: '', thought: '' }; inThought = false; continue; }
+    const who = m ? m[2].trim() : '';
+    if (m && (who === '用户' || who === 'AI')) { if (cur) bubbles.push(cur); cur = { who, text: '', thought: '' }; inThought = false; continue; }
     if (!cur) continue;
     // 存档里的思考过程包在 ```思考 围栏里——必须单独归入 thought，
     // 否则刷新后思考内容会被当成正文拼到回答末尾（还渲染成代码框）
@@ -1406,6 +1411,7 @@ async function loadHistory() {
   refreshChatUiState();
   updateChatActions();
 }
+// 说明：正文里的裸 "## [..]" 行（旧档）在上方已按普通文本处理，不再拆条
 
 // 只有用户已在底部附近（距底 <50px）时才自动滚到底——往上翻不打断
 function stickToBottom() {
@@ -1541,11 +1547,12 @@ const streams = new Map();
 const isReplying = (id) => { const s = streams.get(id); return !!(s && !s.finished); };
 async function send(opts = {}) {
   const regenerate = !!opts.regenerate;
+  const continuing = !!opts.continue; // 断点续写：服务端有半截回复，接着生成
   const editing = !!opts.editing || editingLast; // 点过「改上一条」后，下次发送就是替换
-  if (!regenerate) cancelEdit();
+  if (!regenerate && !continuing) cancelEdit();
   const input = $('#chat-input');
   let text = (opts.message !== undefined) ? String(opts.message) : input.value.trim();
-  if (regenerate) text = ''; // 正文由服务端从历史取
+  if (regenerate || continuing) text = ''; // 正文由服务端从历史/断点取
   else if (!text) return;
   const agentId = state.currentId;
   if (isReplying(agentId)) {
@@ -1555,7 +1562,9 @@ async function send(opts = {}) {
     else return; // 这个智能体正在回复中：等停止或完成（不影响别的智能体）
   }
   if (!state.currentId) { alert(t('chat.no_agent')); return; }
-  if (!regenerate) {
+  if (continuing) {
+    // 续写：最后一颗 AI 气泡（断点文本）原地保留，新内容接在它后面
+  } else if (!regenerate) {
     input.value = '';
     // 编辑模式：先在 DOM 里移除被替换的上一组气泡（用户+AI），再放编辑后的消息
     if (editing) {
@@ -1587,6 +1596,19 @@ async function send(opts = {}) {
   try {
     // AI 气泡带"思考区 + 回答区"，思考用浅色小字展示在回答上方
     aiBubble = (() => {
+      if (continuing) {
+        const all = $$('#chat-messages .bubble.ai');
+        const last = all[all.length - 1];
+        if (last) {
+          const th = last.querySelector('.thought');
+          const tb = last.querySelector('.text');
+          if (tb) {
+            tb.textContent = state.breakpoint ? state.breakpoint.full : tb.textContent; // 断点文本打底，delta 接着拼
+            rec.aiBubble = { div: last, th, thText: th ? th.querySelector('.thought-text') : null, t: tb };
+            return rec.aiBubble;
+          }
+        }
+      }
       const msgs = $('#chat-messages');
       const hint = msgs.querySelector('.empty-hint');
       if (hint) hint.remove();
@@ -1619,7 +1641,9 @@ async function send(opts = {}) {
     const res = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(regenerate
+      body: JSON.stringify(continuing
+        ? { agentId: state.currentId, continue: true }
+        : regenerate
         ? { agentId: state.currentId, regenerate: true }
         : { agentId: state.currentId, message: text, edit: editing }),
       signal: abort.signal,
