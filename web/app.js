@@ -238,6 +238,7 @@ async function selectAgent(id) {
   renderAgents();
   renderSliders();
   renderSwitches(agent);
+  renderQuickToggles();
   renderChoices(agent);
   renderTextFields(agent);
   renderCatchphrases(agent.catchphrases || []);
@@ -319,6 +320,14 @@ function renderSwitches(agent) {
   const rm = $('#btn-reset-metasoul'); if (rm) rm.hidden = !agent.builtin; // 只有元灵显示重置
 }
 
+// 聊天框下方的快速开关（与抽屉里的开关同一份状态：agent.thinking/websearch）
+function renderQuickToggles() {
+  const a = state.agent;
+  const think = $('#qt-think'), web = $('#qt-web');
+  if (!a) { if (think) think.hidden = true; if (web) web.hidden = true; return; }
+  if (think) { think.hidden = false; think.classList.toggle('on', !(a.thinking && a.thinking.enabled === false)); }
+  if (web) { web.hidden = false; web.classList.toggle('on', !!(a.websearch && a.websearch.enabled === true)); }
+}
 function bindSwitches() {
   $('#sw-mengpo').addEventListener('change', async () => {
     $('#speed-row').hidden = !$('#sw-mengpo').checked;
@@ -1360,6 +1369,22 @@ function cancelEdit() {
   if (hint) { hint.hidden = true; hint.innerHTML = ''; }
 }
 function bindChatActions() {
+  const qtThink = $('#qt-think'), qtWeb = $('#qt-web');
+  const flipFlag = async (key, cur) => {
+    if (!state.currentId || isReplying(state.currentId)) return;
+    try {
+      const { agent } = await api(`/api/agents/${state.currentId}/flags`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [key]: !cur }),
+      });
+      state.agent = agent;
+      renderQuickToggles();
+      renderSwitches(agent); // 抽屉里的同名开关跟着亮/灭
+    } catch (e) { alert(e.message); }
+  };
+  if (qtThink) qtThink.addEventListener('click', () => flipFlag('deep_think', !(state.agent && state.agent.thinking && state.agent.thinking.enabled === false)));
+  if (qtWeb) qtWeb.addEventListener('click', () => flipFlag('web_search', !!(state.agent && state.agent.websearch && state.agent.websearch.enabled === true)));
   const regen = $('#btn-regen'), editBtn = $('#btn-edit-last'), contBtn = $('#btn-continue');
   if (regen) regen.addEventListener('click', () => { if (!isReplying(state.currentId)) send({ regenerate: true }); });
   if (contBtn) contBtn.addEventListener('click', () => { if (!isReplying(state.currentId)) send({ continue: true }); });

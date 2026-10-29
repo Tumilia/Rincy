@@ -297,3 +297,6 @@ settings.backup_confirm = 恢复会覆盖现有的全部智能体与设置（含
 settings.backup_ok = 已恢复 {n} 个智能体与全部设置
 settings.backup_bad_file = 这不是 Rincy 的全量备份文件
 settings.agents_io = 智能体导入导出
+
+chat.quick_think = 🧠 深度思考
+chat.quick_web = 🌐 联网搜索

@@ -297,3 +297,6 @@ settings.backup_confirm = Restoring overwrites ALL current agents and settings (
 settings.backup_ok = Restored {n} agents and all settings
 settings.backup_bad_file = Not a Rincy full-backup file
 settings.agents_io = Agent import & export
+
+chat.quick_think = 🧠 Deep think
+chat.quick_web = 🌐 Web search

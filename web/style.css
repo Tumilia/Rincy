@@ -145,6 +145,13 @@ body {
 .bubble .text a { color: var(--accent); word-break: break-all; }
 .empty-hint { align-self: center; color: var(--label-tertiary); font-size: var(--font-small); line-height: var(--line-small); }
 .chat-input-row { display: flex; gap: 10px; padding: 12px 14px; border-top: 1px solid var(--border-light); }
+.quick-toggles { display: flex; gap: 8px; padding: 0 14px 8px; flex: none; }
+.qt-chip {
+  border: 1px solid var(--border-light); background: transparent; color: var(--label-tertiary, #999);
+  border-radius: 999px; padding: 3px 12px; font-size: 12px; cursor: pointer; line-height: 1.6;
+}
+.qt-chip.on { color: var(--accent); border-color: var(--accent); font-weight: 600; }
+.qt-chip[hidden] { display: none; }
 .chat-input {
   flex: 1; height: 44px;
   border: 1px solid var(--border-medium); border-radius: var(--radius-bubble);
