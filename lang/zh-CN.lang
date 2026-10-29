@@ -288,3 +288,12 @@ exp.need_note = 先写说明（AI 生成或手写）
 exp.ai_req_ph = 对生成的要求（可选：字数、重点、语气…）
 
 chat.continue = ▶ 继续
+settings.backup_title = 全量备份（含 API 密钥）
+settings.backup_tip = 打包全部智能体与设置（含 API 密钥等敏感内容），默认 AES-256-GCM 加密；恢复时整库覆盖。
+settings.backup_pass_ph = 备份密码
+settings.backup_export = 导出全量备份
+settings.backup_import = 恢复备份
+settings.backup_confirm = 恢复会覆盖现有的全部智能体与设置（含密钥）。确定继续？
+settings.backup_ok = 已恢复 {n} 个智能体与全部设置
+settings.backup_bad_file = 这不是 Rincy 的全量备份文件
+settings.agents_io = 智能体导入导出

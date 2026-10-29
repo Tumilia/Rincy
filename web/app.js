@@ -1255,6 +1255,42 @@ function bindAddModelDialog() {
       setTimeout(() => URL.revokeObjectURL(a.href), 3000);
     } catch (e) { alert(t('common.export_fail', { e: e.message })); }
   });
+  // ---------- 全量备份：导出（默认加密，密码可改） ----------
+  $('#btn-backup-export').addEventListener('click', async () => {
+    try {
+      const base = (typeof apiBase === 'function') ? apiBase() : '';
+      const pass = ($('#backup-pass') || {}).value || '';
+      const res = await fetch(base + '/api/backup/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pass }) });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || ('HTTP ' + res.status));
+      const blob = new Blob([JSON.stringify(json, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'rincy-full-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    } catch (e) { alert(t('common.export_fail', { e: e.message })); }
+  });
+  // ---------- 全量备份：恢复（整库覆盖，先确认） ----------
+  $('#btn-backup-import').addEventListener('click', () => $('#backup-file').click());
+  $('#backup-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      let env;
+      try { env = JSON.parse(text); } catch { throw new Error(t('settings.backup_bad_file')); }
+      if (!confirm(t('settings.backup_confirm'))) { e.target.value = ''; return; }
+      const base = (typeof apiBase === 'function') ? apiBase() : '';
+      const pass = ($('#backup-pass') || {}).value || '';
+      const res = await fetch(base + '/api/backup/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...env, password: pass }) });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || ('HTTP ' + res.status));
+      alert(t('settings.backup_ok', { n: json.restored || 0 }));
+      location.reload();
+    } catch (err) { alert(t('common.import_fail', { e: err.message })); }
+    e.target.value = '';
+  });
   // 导入智能体
   $('#btn-import-agents').addEventListener('click', () => $('#import-agents-file').click());
   $('#import-agents-file').addEventListener('change', async (e) => {

@@ -13,6 +13,7 @@ const memory = require('./memory');
 const adapter = require('./model-adapter');
 const i18n = require('./i18n');
 const metasoul = require('./metasoul');
+const backup = require('./backup');
 const websearch = require('./websearch');
 
 const PORT = Number(process.env.RINCY_PORT || 3000);
@@ -618,6 +619,31 @@ const server = http.createServer(async (req, res) => {
         });
         res.end(buf);
       } catch (e) { sendJSON(res, 500, { error: '导出失败：' + e.message }); }
+      return;
+    }
+    // ---------- 全量备份：导出（默认 AES-256-GCM 加密）/ 恢复（镜像覆盖） ----------
+    if (p === '/api/backup/export' && req.method === 'POST') {
+      let body;
+      try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
+      try {
+        const collected = backup.collectBackup(config.DATA_DIR);
+        sendJSON(res, 200, backup.seal(collected, body ? body.password : ''));
+      } catch (e) { sendJSON(res, 500, { error: L('备份生成失败：', 'Backup failed: ') + e.message }); }
+      return;
+    }
+    if (p === '/api/backup/import' && req.method === 'POST') {
+      let body;
+      try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
+      try {
+        const payload = backup.open(body, body ? body.password : '');
+        const n = backup.restore(config.DATA_DIR, payload);
+        try { config.ensureMetasoul(); } catch { /* 元灵归位尽力而为 */ }
+        sendJSON(res, 200, { ok: true, restored: n });
+      } catch (e) {
+        if (e.message === 'BAD_PASS') sendJSON(res, 400, { error: L('密码不对，解不开这份备份', 'Wrong password: cannot decrypt this backup') });
+        else if (e.message === 'BAD_FILE') sendJSON(res, 400, { error: L('这不是 Rincy 的全量备份文件', 'Not a Rincy full-backup file') });
+        else sendJSON(res, 500, { error: L('恢复失败：', 'Restore failed: ') + e.message });
+      }
       return;
     }
     if (p === '/api/agents/import' && req.method === 'POST') {

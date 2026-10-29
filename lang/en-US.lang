@@ -288,3 +288,12 @@ exp.need_note = Write a note first (AI or by hand)
 exp.ai_req_ph = Requirements for the draft (optional: length, focus, tone…)
 
 chat.continue = ▶ Continue
+settings.backup_title = Full backup (includes API keys)
+settings.backup_tip = Packs all agents and settings (API keys included) with AES-256-GCM encryption by default; restoring overwrites everything.
+settings.backup_pass_ph = Backup password
+settings.backup_export = Export full backup
+settings.backup_import = Restore backup
+settings.backup_confirm = Restoring overwrites ALL current agents and settings (keys included). Continue?
+settings.backup_ok = Restored {n} agents and all settings
+settings.backup_bad_file = Not a Rincy full-backup file
+settings.agents_io = Agent import & export
