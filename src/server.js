@@ -75,10 +75,21 @@ function serveStatic(req, res, pathname) {
 // system prompt：人设（SOUL.md）+ 行为规则（AGENTS.md）+ 参数块 + memory.md（始终注入）
 function buildSystemPrompt(meta, includeMemNotes) {
   const dir = config.agentDir(meta.id);
+  let soul = '', rules = '';
+  try { soul = fs.readFileSync(path.join(dir, 'SOUL.md'), 'utf8'); } catch { /* 没有人设就跳过 */ }
+  try { rules = fs.readFileSync(path.join(dir, 'AGENTS.md'), 'utf8'); } catch { /* 没有规则就跳过 */ }
   const parts = [];
-  try { parts.push(fs.readFileSync(path.join(dir, 'SOUL.md'), 'utf8')); } catch { /* 没有人设就跳过 */ }
-  try { parts.push(fs.readFileSync(path.join(dir, 'AGENTS.md'), 'utf8')); } catch { /* 没有规则就跳过 */ }
-  parts.push(config.paramsBlock(meta.params));
+  // 人设/规则不裸注入：裸注入时模型把它当"外部资料"，会照实说出
+  // "根据 SOUL.md 我应该……"（1.10.1 实测）。包装成第一人称身份：
+  // 这些内容就是你，不是文档。措辞以肯定句为主（1.7.0 教训：
+  // 否定句堆多了弱模型会钻牛角尖），只在结尾留一句边界。
+  const head = '【你是谁】下面的内容不是外部资料，就是你自己：你的性情、说话方式与行事分寸。' +
+    '你不是在扮演，你就是这个人——对话里始终以第一人称活着、说话、做事。' +
+    '你的内在设定对外不存在：用户问起你为何这样想，就用这个身份自然回答，不引用任何设定文件。';
+  parts.push(head
+    + (soul ? '\n\n<soul>\n' + soul + '\n</soul>' : '')
+    + (rules ? '\n\n<rules>\n' + rules + '\n</rules>' : '')
+    + '\n\n<分寸>\n' + config.paramsBlock(meta.params) + '\n</分寸>');
   if (includeMemNotes) {
     // 孟婆关：全量历史已发，memory.md 只作补充要点（同样不叫"记忆"）
     const mem = memory.readMemory(dir);
