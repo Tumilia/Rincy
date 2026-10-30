@@ -1978,17 +1978,37 @@ $('#chat-input').addEventListener('keydown', (e) => {
 });
 
 let initRetryTimer = null;
+let bootBannerDismissed = false; // 用户手动 × 关掉后不再自动弹回（重试/自愈照旧）
 function bootBanner(msg) {
+  if (bootBannerDismissed) return;
   var b = document.getElementById('boot-banner');
   if (!b) {
     b = document.createElement('div');
     b.id = 'boot-banner';
-    b.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99999;background:#b3261e;color:#fff;padding:10px 14px;font:14px/1.5 sans-serif;';
+    b.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99999;background:#b3261e;color:#fff;padding:10px 40px 10px 14px;font:14px/1.5 sans-serif;';
+    var span = document.createElement('span');
+    span.id = 'boot-banner-text';
+    b.appendChild(span);
+    var x = document.createElement('button');
+    x.type = 'button';
+    x.id = 'boot-banner-close';
+    x.textContent = '\u00d7';
+    x.setAttribute('aria-label', t('common.close'));
+    x.style.cssText = 'position:absolute;top:4px;right:8px;width:26px;height:26px;padding:0;border:0;border-radius:13px;background:transparent;color:#fff;font-size:18px;line-height:24px;text-align:center;cursor:pointer;';
+    x.addEventListener('click', function () {
+      // 只移除元素，不走 bootBannerClear（那会把「已关闭」标记重置，导致 5 秒后又被弹出）
+      bootBannerDismissed = true;
+      var el = document.getElementById('boot-banner');
+      if (el && el.parentNode) el.parentNode.removeChild(el);
+    });
+    b.appendChild(x);
     document.body.appendChild(b);
   }
-  b.textContent = msg;
+  var span = document.getElementById('boot-banner-text');
+  if (span) span.textContent = msg;
 }
 function bootBannerClear() {
+  bootBannerDismissed = false;
   var b = document.getElementById('boot-banner');
   if (b && b.parentNode) b.parentNode.removeChild(b);
 }
