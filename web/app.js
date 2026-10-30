@@ -727,13 +727,30 @@ function bindLangAndCssTheme() {
 }
 
 // ---------- 轻提示（右上角，自动消失） ----------
-function toast(msg) {
+function toast(msg, opts) {
+  const o = opts || {};
   const el = document.createElement('div');
-  el.className = 'toast';
+  el.className = 'toast' + (o.err ? ' err' : '');
   el.textContent = msg;
+  // 右上角 ×：报错框也能手动关掉（自动消失仍保留）
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'toast-close';
+  btn.setAttribute('aria-label', t('common.close'));
+  btn.textContent = '\u00d7';
+  let gone = false;
+  const dismiss = () => {
+    if (gone) return;
+    gone = true;
+    el.classList.remove('show');
+    setTimeout(() => el.remove(), 300);
+  };
+  btn.addEventListener('click', (e) => { e.stopPropagation(); dismiss(); });
+  el.appendChild(btn);
   document.body.append(el);
   setTimeout(() => el.classList.add('show'), 10);
-  setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 300); }, 3200);
+  setTimeout(dismiss, o.ms || (o.err ? 6000 : 3200));
+  return el;
 }
 
 function renderSettingsDialog() {
@@ -1591,7 +1608,7 @@ function addBubble(who, text, opts = {}) {
           body: JSON.stringify({ n: opts.aiN, idx }),
         });
         await loadHistory();
-      } catch (e) { toast(e.message); }
+      } catch (e) { toast(e.message, { err: true }); }
     };
     prev.addEventListener('click', () => jump(-1));
     next.addEventListener('click', () => jump(1));
@@ -1742,7 +1759,7 @@ async function send(opts = {}) {
           toast(t('metasoul.toast', { n: j.applied.length }));
           refreshAgents();
         }
-        if (j.errors && j.errors.length) toast(t('metasoul.fail', { e: j.errors[0].error }));
+        if (j.errors && j.errors.length) toast(t('metasoul.fail', { e: j.errors[0].error }), { err: true });
       } else if (curEvent === 'done' && typeof j.full === 'string') {
         aiBubble.t.innerHTML = renderMarkdown(j.full) || '…';
         if (j.applied && j.applied.length) refreshAgents();

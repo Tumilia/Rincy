@@ -511,8 +511,30 @@ dialog.wide-dialog { max-width: 480px; width: 92%; }
   transform: translateY(-6px);
   transition: opacity .25s ease, transform .25s ease;
   pointer-events: none;
+  padding-right: 34px;
 }
-.toast.show { opacity: 1; transform: translateY(0); }
+.toast.show { opacity: 1; transform: translateY(0); pointer-events: auto; }
+/* 错误红框：报错一眼能认出来 */
+.toast.err { border-color: var(--dot-err); color: var(--dot-err); background: #fff6f6; }
+/* 右上角 ×：手动关掉提示框 */
+.toast-close {
+  position: absolute;
+  top: 2px; right: 3px;
+  width: 26px; height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 13px;
+  background: transparent;
+  color: var(--label-tertiary);
+  font-size: 18px;
+  line-height: 24px;
+  text-align: center;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.toast-close:hover { background: var(--border-light); color: var(--label-primary); }
+.toast.err .toast-close:hover { color: var(--dot-err); }
 
 /* 停止后的状态小字：跟在气泡正文后面，弱化显示 */
 .chat-stopped { display: inline-block; margin-left: 8px; color: var(--label-3, #999); font-size: .85em; }
