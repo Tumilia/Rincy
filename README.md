@@ -1,5 +1,12 @@
 # Rincy
 
+> [!NOTE]
+> **Android 启动器是 Termux 的非官方衍生版。**
+> Rincy 启动器基于 [Termux](https://github.com/termux/termux-app)（GPLv3）修改，与 Termux 官方项目**无隶属关系**，
+> 未获 Termux 官方背书；Termux 的名称与商标归其作者所有。
+> 完整对应源码与复现方式见 Rincy-Launcher 仓库的 `SOURCE.md`。
+> 本体（`src/`、`web/`、`lang/`、`themes/`、`scripts/`）为独立实现，MIT 许可。
+
 [下载](https://github.com/MC2049/Rincy/releases) · [反馈](https://github.com/MC2049/Rincy/issues) · [讨论](https://github.com/MC2049/Rincy/discussions)
 
 **用你最顺手的方式，创建属于你的智能体。**
@@ -262,8 +269,16 @@ Rincy 只对自己 UI 层的内容负责：不预置违法角色、不内置违�
 
 本项目核心代码（src/、web/、lang/、themes/、scripts/）采用 MIT License。
 
-Android 启动器已拆分为独立仓库 [Rincy-launcher](https://github.com/MC2049/Rincy-launcher)：
+Android 启动器已拆分为独立仓库 [Rincy-launcher](https://github.com/MC2049/Rincy-Launcher)：
 因为使用了 Termux（GPLv3）的代码和 bootstrap 包，启动器采用 GPLv3，详见其仓库内的 LICENSE。
+
+**启动器对应源码的可复现声明**（GPLv3 §6）：完整对应源码 =
+termux-app v0.118.3（commit `5b657c6`，GPLv3）+ `Rincy-Launcher` 的 `scripts/apply_patches.py`
+（全部改动逐条落地，命中失败即报错）+ `scripts/repack_bootstrap.py`（bootstrap 前缀重写）。
+复现步骤见 `Rincy-Launcher/SOURCE.md`。
+
+**商标与署名**：Termux 名称、logo 及 `Termux:API` / `Termux:Float` / `Termux:Styling` / `Termux:Tasker` / `Termux:Widget`
+等官方插件名称归 Termux 项目作者所有，本项目仅为指代真实存在的官方插件而保留其名称，未注册任何相关商标。
 
 两部分独立分发，互不影响。
 
