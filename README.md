@@ -7,7 +7,7 @@
 > 完整对应源码与复现方式见 Rincy-Launcher 仓库的 `SOURCE.md`。
 > 本体（`src/`、`web/`、`lang/`、`themes/`、`scripts/`）为独立实现，MIT 许可。
 
-[下载](https://github.com/MC2049/Rincy/releases) · [反馈](https://github.com/MC2049/Rincy/issues) · [讨论](https://github.com/MC2049/Rincy/discussions)
+[下载](https://github.com/MC2049/Rincy/releases) · [下载 · CodeTrunk](https://repos.codetrunk.eu/mc2049/Rincy/releases) · [下载 · Gitee](https://gitee.com/MC2049/Rincy/releases) · [反馈](https://github.com/MC2049/Rincy/issues) · [讨论](https://github.com/MC2049/Rincy/discussions)
 
 **用你最顺手的方式，创建属于你的智能体。**
 
@@ -87,6 +87,20 @@ And Rin is not.
 
 ---
 
+## 仓库镜像 (Mirrors)
+
+同一份代码同时托管在三个平台，内容完全一致（以 `main` 分支为准）：
+
+| 平台 | 区域 / 特点 | 地址 |
+| --- | --- | --- |
+| **GitHub** | Global | https://github.com/MC2049/Rincy |
+| **CodeTrunk** | EU / AI-Friendly | https://repos.codetrunk.eu/mc2049/Rincy |
+| **Gitee** | China / 国内加速 | https://gitee.com/MC2049/Rincy |
+
+> **如果 GitHub 访问不畅，请使用 CodeTrunk 或 Gitee。**
+
+---
+
 ## 快速开始
 
 > 🐣 **完全不懂技术？** 请看图文教程 [quick-start.md](quick-start.md)——手把手教你装好并聊上第一句。
@@ -108,6 +122,13 @@ cd Rincy
 node src/server.js
 
 ```
+
+> **如果 GitHub 访问不畅，请使用 CodeTrunk 或 Gitee。** 三个平台内容完全一致，换个地址即可：
+>
+> ```bash
+> git clone https://repos.codetrunk.eu/mc2049/Rincy.git   # CodeTrunk（EU）
+> git clone https://gitee.com/MC2049/Rincy.git            # Gitee（国内加速）
+> ```
 
 > 首次运行时如果提示缺少依赖，`start.sh` 会自动安装（需要联网，安装后可离线使用）。
 
@@ -219,12 +240,18 @@ Rincy/
 
 ## Android 版
 
-已发布，从 [Releases](https://github.com/MC2049/Rincy/releases) 下载 APK 直接安装（启动器源码在 [Rincy-launcher](https://github.com/MC2049/Rincy-launcher)）。
+已发布，下载 APK 直接安装（启动器源码在 [Rincy-launcher](https://github.com/MC2049/Rincy-launcher)）：
+
+- [Releases · GitHub](https://github.com/MC2049/Rincy/releases)
+- [Releases · CodeTrunk](https://repos.codetrunk.eu/mc2049/Rincy/releases)
+- [Releases · Gitee](https://gitee.com/MC2049/Rincy/releases)
+
+> **如果 GitHub 访问不畅，请使用 CodeTrunk 或 Gitee。**
 
 | 变体 | 体积 | 运行时 | 特点 |
 | --- | --- | --- | --- |
-| **full**（标准版） | ~130MB | Termux bootstrap，node 跑在独立进程 | **体积大但不容易出问题**（后台稳定），推荐 |
-| **lite**（实验版） | ~26MB | libnode 进程内嵌入（Node 18），无 bootstrap | **体积小但容易出问题**（node 与 App 同进程，后台冻结会暂停服务，刷新或重开可恢复） |
+| **full**（标准版） | ~75MB | Termux bootstrap，node 跑在独立进程 | **体积大但不容易出问题**（后台稳定），推荐 |
+| **lite**（实验版） | ~21MB | libnode 进程内嵌入（Node 18），无 bootstrap | **体积小但容易出问题**（node 与 App 同进程，后台冻结会暂停服务，刷新或重开可恢复） |
 
 两个变体包名不同（`.lite` 后缀），数据互相隔离，可并存安装。
 
