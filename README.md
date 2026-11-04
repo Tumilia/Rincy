@@ -101,6 +101,12 @@ And Rin is not.
 
 ---
 
+## 第三方资源
+
+| 资源 | 用途 | 许可 |
+|------|------|------|
+| `web/fonts/unifont-pixel.ttf` | pixel 像素主题的 Unifont 子集（按界面用字裁剪，约 230KB） | SIL OFL 1.1 / GPLv2+ 双许可，见 `web/fonts/unifont.LICENSE.txt` |
+
 ## 快速开始
 
 > 🐣 **完全不懂技术？** 请看图文教程 [quick-start.md](quick-start.md)——手把手教你装好并聊上第一句。

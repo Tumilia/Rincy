@@ -31,6 +31,9 @@ const MIME = {
   '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.md': 'text/markdown; charset=utf-8',
+  // 像素主题要用的 Unifont 子集：给正确的字体 MIME，个别 WebView 会按类型挑解析器
+  '.ttf': 'font/ttf',
+  '.woff2': 'font/woff2',
 };
 
 function sendJSON(res, code, obj) {

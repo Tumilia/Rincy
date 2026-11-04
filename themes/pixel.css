@@ -5,6 +5,17 @@
    （和 terminal.css 的 JetBrains Mono 一个道理：安卓机基本都没装，靠回退）。
    想要真 Unifont 字形的话，另外把 Termux 的 unifont 包装上、字体交给 WebView 即可。
    配深色颜色集（如 midnight）像素感最正。 */
+/* Unifont（GNU 双许可 SIL OFL 1.1 / GPLv2+）按界面用字裁剪的子集，
+   随载荷一起分发（web/fonts/unifont-pixel.ttf，约 230KB）。
+   系统本身没有 Unifont，所以必须自带——只写字体名是加载不出来的。 */
+@font-face {
+  font-family: 'Unifont';
+  src: url('/fonts/unifont-pixel.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   --font-family: Unifont, 'Unifont Upper', 'UnifontUpper', 'Noto Sans Mono', 'Droid Sans Mono', 'Cutive Mono', monospace;
   --radius-bubble: 0px;
