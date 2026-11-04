@@ -1,0 +1,51 @@
+/* pixel.css —— 像素风：全方角 + 粗边框 + Unifont 像素字
+   参照 terminal.css 的做法：只改"形"与"字"（CSS 变量 + 少量规则），
+   不往仓库里塞字体文件——字体走 --font-family 字体栈：
+   系统装了 Unifont 就用 Unifont，没装自动回退等宽
+   （和 terminal.css 的 JetBrains Mono 一个道理：安卓机基本都没装，靠回退）。
+   想要真 Unifont 字形的话，另外把 Termux 的 unifont 包装上、字体交给 WebView 即可。
+   配深色颜色集（如 midnight）像素感最正。 */
+:root {
+  --font-family: Unifont, 'Unifont Upper', 'UnifontUpper', 'Noto Sans Mono', 'Droid Sans Mono', 'Cutive Mono', monospace;
+  --radius-bubble: 0px;
+  --radius-button: 0px;
+  --radius-panel: 0px;
+  --radius-small: 0px;
+}
+
+/* 框全部方形：style.css 里十几处把 999px / 13px / 6px 写死，
+   变量覆盖不到，只能全局压平（头像、状态点、胶囊标签一起变方）。 */
+* { border-radius: 0 !important; }
+
+/* 框粗一点：基础样式里的 1px 描边统一提到 2px。
+   !important 是必须的——很多地方用的是 border: 1px solid … 这种简写，
+   简写会顺手把宽度重置回 1px。 */
+.chat-input, .pill-btn.ghost, .pill-select, .cset-card, .preset-card,
+.tag-btn, .qt-chip, .builtin-badge, .tag-chip, .swatch, .num-input,
+.theme-custom-input, .bubble.ai, .model-item, .divider {
+  border-width: 2px !important;
+}
+
+/* 主按钮也套一圈硬边——像素按钮的经典做法 */
+.pill-btn { border: 2px solid rgba(0, 0, 0, .35); }
+.pill-btn.ghost { border-color: var(--border-medium); }
+
+/* 对话框与提示改硬阴影，不要柔光 */
+dialog {
+  border: 2px solid var(--border-medium);
+  box-shadow: 6px 6px 0 rgba(0, 0, 0, .45) !important;
+}
+.toast {
+  border: 2px solid var(--border-medium);
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, .35) !important;
+}
+
+/* 状态点与色球保持方块 */
+.dot, .cset-ball { border-radius: 0 !important; }
+.avatar { border: 2px solid var(--border-medium); }
+
+/* 图片不插值：像素图要一块块的 */
+img, canvas { image-rendering: pixelated; }
+
+/* 像素字加一点点字距，网格感更强 */
+body { letter-spacing: .02em; }

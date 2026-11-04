@@ -649,7 +649,9 @@ async function applyCssTheme(name) {
   const el = document.getElementById('custom-theme');
   if (!name) { if (el) el.remove(); return; }
   try {
-    const res = await fetch('/api/themes/' + encodeURIComponent(name) + '/raw');
+    // 主题 CSS 是动态拉的，不带 ?v= 的话浏览器会拿旧缓存
+    // （1.13.0 新增 pixel 主题时踩过：改了主题样式却看不到变化）。
+    const res = await fetch('/api/themes/' + encodeURIComponent(name) + '/raw?v=' + encodeURIComponent(window.__RINCY_PAYLOAD_VERSION__ || 'dev'));
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const css = await res.text();
     let style = el;
