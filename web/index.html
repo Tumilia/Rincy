@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Rincy</title>
-<link rel="stylesheet" href="/style.css?v=1.13.1">
+<link rel="stylesheet" href="/style.css?v=1.14.0">
 </head>
 <body>
 <div class="app" id="app">
@@ -367,6 +367,14 @@
       <button class="pill-btn small ghost" id="btn-import-theme" data-i18n="settings.import_theme">导入 .css 主题</button>
     </div>
     <input type="file" id="import-theme-file" accept="*/*" style="display:none;">
+    <div id="theme-res-box" hidden style="margin-top:10px;">
+      <div class="field-tip" id="theme-res-msg"></div>
+      <div style="margin-top:6px; display:flex; gap:8px;">
+        <button class="pill-btn small" id="btn-theme-res-download" data-i18n="settings.theme_res_download">下载缺失资源</button>
+        <button class="pill-btn small ghost" id="btn-theme-res-import" data-i18n="settings.theme_res_import">导入资源文件</button>
+      </div>
+    </div>
+    <input type="file" id="theme-res-file" accept="*/*" style="display:none;">
   </div>
   <div class="sett-section" data-zone="models">
     <div class="sett-title" data-i18n="settings.models">模型库</div>
@@ -497,7 +505,7 @@ setTimeout(function () {
   if (miss.length) window.__bootErr('内核过旧：缺少 ' + miss.join(', ') + '。请更新「系统 WebView」或系统。Engine too old: missing ' + miss.join(', ') + ' — update your system WebView or OS.');
 }, 300);
 </script>
-<script>window.__RINCY_PAYLOAD_VERSION__ = "1.13.1";</script>
-<script src="/app.js?v=1.13.1"></script>
+<script>window.__RINCY_PAYLOAD_VERSION__ = "1.14.0";</script>
+<script src="/app.js?v=1.14.0"></script>
 </body>
 </html>

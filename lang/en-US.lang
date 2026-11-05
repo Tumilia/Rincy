@@ -300,3 +300,12 @@ settings.agents_io = Agent import & export
 
 chat.quick_think = 🧠 Deep think
 chat.quick_web = 🌐 Web search
+
+# ---- Theme external resources (fonts etc.) ----
+settings.theme_res_missing = This theme still needs external resources: {names}. They take effect after download or import.
+settings.theme_res_download = Download missing resource
+settings.theme_res_import = Import resource file
+settings.theme_res_downloading = Downloading {name}, large files may take a while...
+settings.theme_res_ok = {name} is ready
+settings.theme_res_failed = Resource failed: {msg}
+settings.theme_res_no_url = This resource has no download link, please import the file manually

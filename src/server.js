@@ -548,6 +548,175 @@ const server = http.createServer(async (req, res) => {
       req.pipe(busboy);
       return;
     }
+    // ---- 主题外部资源（字体等）----
+    // 规矩：仓库不放 >10KB 的外部资源；主题自己在 CSS 开头声明需要什么、从哪下载。
+    // 缺资源时前端在「CSS 主题」设置栏提示缺什么，给「下载」「导入」两个按钮。
+    // 导入不检查文件名是否正确：用户选什么都按主题声明的资源名存放。
+    const THEME_RES_DIR = path.join(config.DATA_DIR, 'themes', 'resources');
+    function parseThemeResources(cssText) {
+      const out = [];
+      const re = /@rincy-resource([\s\S]*?)@end/g;
+      let m;
+      while ((m = re.exec(String(cssText || '')))) {
+        const body = m[1];
+        const pick = (key) => {
+          const mm = body.match(new RegExp('^[ \\t]*' + key + '[ \\t]*[:=][ \\t]*(.+)$', 'im'));
+          return mm ? mm[1].trim() : '';
+        };
+        const name = pick('name');
+        if (!name) continue;
+        // 链接可以写多行 url:，也兼容单行 urls:（逗号/空格分隔）
+        const urls = [];
+        const urlRe = new RegExp('^[ \t]*urls?[ \t]*[:=][ \t]*(.+)$', 'img');
+        let um;
+        while ((um = urlRe.exec(body))) urls.push(...um[1].split(/[\s,]+/).filter(Boolean));
+        out.push({
+          name: path.basename(name),
+          type: pick('type') || '',
+          urls,
+          license: pick('license') || '',
+          note: pick('note') || '',
+        });
+      }
+      return out;
+    }
+    function themeCssFile(name) {
+      let f = path.join(THEMES_CUSTOM_DIR, name + '.css');
+      if (!fs.existsSync(f)) f = path.join(THEMES_BUILTIN_DIR, name + '.css');
+      return fs.existsSync(f) ? f : null;
+    }
+    function themeResourceStatus(list) {
+      return list.map((r) => {
+        let present = false, size = 0;
+        try {
+          const st = fs.statSync(path.join(THEME_RES_DIR, r.name));
+          present = st.isFile();
+          size = st.size;
+        } catch { /* 还没下载/导入 */ }
+        return Object.assign({}, r, { present, size });
+      });
+    }
+    // 某主题声明了哪些资源、哪些还缺
+    const trr = p.match(/^\/api\/themes\/([^/]+)\/resources$/);
+    if (trr && req.method === 'GET') {
+      const name = safeThemeName(decodeURIComponent(trr[1]));
+      const file = name ? themeCssFile(name) : null;
+      if (!file) { sendJSON(res, 404, { error: '主题不存在' }); return; }
+      const css = fs.readFileSync(file, 'utf8');
+      sendJSON(res, 200, { theme: name, resources: themeResourceStatus(parseThemeResources(css)) });
+      return;
+    }
+    // 已落地的资源文件：给 CSS 的 @font-face / url() 用
+    const trf = p.match(/^\/api\/themes\/resources\/([^/]+)$/);
+    if (trf && req.method === 'GET') {
+      const fname = path.basename(decodeURIComponent(trf[1]));
+      const file = path.join(THEME_RES_DIR, fname);
+      if (!fname || !fs.existsSync(file)) { sendJSON(res, 404, { error: '资源不存在' }); return; }
+      const buf = fs.readFileSync(file);
+      res.writeHead(200, {
+        'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
+        'Cache-Control': 'no-cache',
+        ETag: 'W/"' + require('crypto').createHash('md5').update(buf).digest('hex') + '"',
+      });
+      res.end(buf);
+      return;
+    }
+    // 下载资源
+    if (p === '/api/themes/resources/download' && req.method === 'POST') {
+      let body = '', aborted = false;
+      req.on('data', (c) => {
+        body += c;
+        if (body.length > 64 * 1024) {
+          aborted = true;
+          sendJSON(res, 400, { error: '参数太大' });
+          req.destroy();
+        }
+      });
+      req.on('end', async () => {
+        if (aborted) return;
+        let payload = null;
+        try { payload = JSON.parse(body || '{}'); } catch { sendJSON(res, 400, { error: '参数不对' }); return; }
+        const fname = path.basename(String(payload.name || ''));
+        // 链接从主题的 CSS 声明里取（多行 url: 依次试），前端也可以额外指定一个
+        const urls = [];
+        if (payload.url) urls.push(String(payload.url));
+        const themeName = safeThemeName(String(payload.theme || ''));
+        if (themeName) {
+          const f = themeCssFile(themeName);
+          if (f) {
+            const decl = parseThemeResources(fs.readFileSync(f, 'utf8')).find((r) => r.name === fname);
+            if (decl) urls.push(...decl.urls);
+          }
+        }
+        const list = [...new Set(urls)].filter((u) => /^https?:\/\//i.test(u));
+        if (!fname || !list.length) { sendJSON(res, 400, { error: '参数不对' }); return; }
+        if (typeof fetch !== 'function') { sendJSON(res, 500, { error: '当前运行环境不支持下载' }); return; }
+        let lastErr = '';
+        for (const url of list) {
+          try {
+            const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+            const timer = ctl ? setTimeout(() => ctl.abort(), 180000) : null;
+            const r = await fetch(url, { signal: ctl ? ctl.signal : undefined, redirect: 'follow' });
+            if (timer) clearTimeout(timer);
+            if (!r.ok) { lastErr = 'HTTP ' + r.status; continue; }
+            const buf = Buffer.from(await r.arrayBuffer());
+            if (buf.length > 64 * 1024 * 1024) { lastErr = '文件太大（上限 64MB）'; continue; }
+            fs.mkdirSync(THEME_RES_DIR, { recursive: true });
+            fs.writeFileSync(path.join(THEME_RES_DIR, fname), buf);
+            sendJSON(res, 200, { ok: true, name: fname, size: buf.length, from: url });
+            return;
+          } catch (e) {
+            lastErr = (e && e.message) ? e.message : String(e);
+          }
+        }
+        sendJSON(res, 400, { error: '下载失败：' + (lastErr || '所有链接都不通') });
+      });
+      return;
+    }
+    // 导入资源（不校验文件名是否正确）
+    if (p === '/api/themes/resources/import' && req.method === 'POST') {
+      const busboy = Busboy({ headers: req.headers, limits: { fileSize: 64 * 1024 * 1024 } });
+      let target = '', saved = null, savedSize = 0, pending = 0, done = false, failed = false;
+      const finish = () => {
+        if (done && pending === 0 && !failed && !res.writableEnded) {
+          if (saved) sendJSON(res, 200, { ok: true, name: saved, size: savedSize });
+          else sendJSON(res, 400, { error: '导入失败：没收到文件' });
+        }
+      };
+      busboy.on('field', (fname, val) => { if (fname === 'name') target = String(val || ''); });
+      busboy.on('file', (_fname, file, info) => {
+        pending++;
+        const chunks = [];
+        file.on('data', (c) => chunks.push(c));
+        file.on('limit', () => { failed = true; sendJSON(res, 400, { error: '文件太大（上限 64MB）' }); });
+        file.on('end', () => {
+          if (!failed) {
+            const buf = Buffer.concat(chunks);
+            // 导入不检测文件名是否正确：按主题声明的资源名存，声明名没有就用上传的文件名
+            // busboy 的文件名默认按 latin1 给，中文名会乱码：转回 utf8
+            let upName = info.filename || 'resource.bin';
+            try { upName = Buffer.from(upName, 'latin1').toString('utf8'); } catch { /* 保持原样 */ }
+            const fname = path.basename(target || upName);
+            try {
+              fs.mkdirSync(THEME_RES_DIR, { recursive: true });
+              fs.writeFileSync(path.join(THEME_RES_DIR, fname), buf);
+              saved = fname;
+              savedSize = buf.length;
+            } catch (e) {
+              failed = true;
+              sendJSON(res, 400, { error: '导入失败：' + e.message });
+            }
+          }
+          pending--;
+          finish();
+        });
+      });
+      busboy.on('finish', () => { done = true; finish(); });
+      busboy.on('error', () => { if (!res.writableEnded) sendJSON(res, 400, { error: '导入失败：文件格式不对' }); });
+      req.pipe(busboy);
+      return;
+    }
+
     const tm = p.match(/^\/api\/themes\/([^/]+)(\/raw)?$/);
     if (tm && tm[2] && req.method === 'GET') {
       // 原样吐 CSS：自定义同名覆盖内置

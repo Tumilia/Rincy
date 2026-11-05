@@ -676,6 +676,71 @@ async function renderCssThemeList() {
     }
     sel.value = current || '';
   } catch { /* 列表拉不到就不动 */ }
+  refreshThemeResources();
+}
+
+// ---- 主题外部资源（字体等）----
+// 主题在 CSS 开头用 @rincy-resource 声明需要什么、从哪下载；
+// 这里查一下缺不缺，缺了在设置栏提示，并给「下载」「导入」两个按钮。
+async function refreshThemeResources() {
+  const box = $('#theme-res-box');
+  const msg = $('#theme-res-msg');
+  const sel = $('#sel-css-theme');
+  if (!box || !msg || !sel) return;
+  const name = sel.value;
+  if (!name) { box.hidden = true; state.themeMissing = []; return; }
+  let data = null;
+  try { data = await api('/api/themes/' + encodeURIComponent(name) + '/resources'); } catch { return; }
+  const missing = ((data && data.resources) || []).filter((r) => !r.present);
+  state.themeMissing = missing;
+  if (!missing.length) { box.hidden = true; return; }
+  msg.textContent = t('settings.theme_res_missing', { names: missing.map((r) => r.name).join('、') });
+  box.hidden = false;
+}
+
+async function downloadThemeResource() {
+  let missing = (state.themeMissing || []);
+  if (!missing.length) {
+    // 不依赖调用顺序：自己再查一次缺什么
+    try {
+      const name = $('#sel-css-theme').value;
+      if (name) {
+        const d = await api('/api/themes/' + encodeURIComponent(name) + '/resources');
+        missing = ((d && d.resources) || []).filter((r) => !r.present);
+        state.themeMissing = missing;
+      }
+    } catch { /* 查不到就按没有处理 */ }
+  }
+  const withUrl = missing.find((r) => (r.urls || []).length);
+  if (!withUrl) { toast(t('settings.theme_res_no_url'), { err: true }); return; }
+  toast(t('settings.theme_res_downloading', { name: withUrl.name }));
+  try {
+    await api('/api/themes/resources/download', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: withUrl.name, theme: $('#sel-css-theme').value }),
+    });
+    toast(t('settings.theme_res_ok', { name: withUrl.name }));
+    await refreshThemeResources();
+  } catch (e) {
+    toast(t('settings.theme_res_failed', { msg: e.message }), { err: true });
+  }
+}
+
+async function importThemeResource(file) {
+  const missing = (state.themeMissing || []);
+  const target = missing[0];
+  if (!target) return;
+  const fd = new FormData();
+  fd.append('name', target.name);
+  fd.append('file', file, file.name);
+  try {
+    await api('/api/themes/resources/import', { method: 'POST', body: fd });
+    toast(t('settings.theme_res_ok', { name: target.name }));
+    await refreshThemeResources();
+  } catch (e) {
+    toast(t('settings.theme_res_failed', { msg: e.message }), { err: true });
+  }
 }
 
 function saveCssTheme(name) {
@@ -715,7 +780,16 @@ function bindLangAndCssTheme() {
     e.target.value = '';
   });
   $('#sel-css-theme').addEventListener('change', () => saveCssTheme($('#sel-css-theme').value));
+  // 主题换完/导入完都重新看一眼缺不缺资源
+  $('#sel-css-theme').addEventListener('change', () => setTimeout(refreshThemeResources, 300));
   $('#btn-import-theme').addEventListener('click', () => $('#import-theme-file').click());
+  $('#btn-theme-res-download').addEventListener('click', downloadThemeResource);
+  $('#btn-theme-res-import').addEventListener('click', () => $('#theme-res-file').click());
+  $('#theme-res-file').addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (f) importThemeResource(f);
+    e.target.value = '';
+  });
   $('#import-theme-file').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     if (!file) return;

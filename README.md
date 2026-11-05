@@ -101,11 +101,28 @@ And Rin is not.
 
 ---
 
-## 第三方资源
+## 主题外部资源机制
 
-| 资源 | 用途 | 许可 |
-|------|------|------|
-| `web/fonts/unifont-pixel.ttf` | pixel 像素主题的 Unifont 子集（按界面用字裁剪，约 230KB） | SIL OFL 1.1 / GPLv2+ 双许可，见 `web/fonts/unifont.LICENSE.txt` |
+仓库里**不放 >10KB 的外部资源**（字体、图片等一律不进版本库）。需要外部资源的主题，
+在 CSS 开头用 `@rincy-resource` 块声明：
+
+```css
+/* @rincy-resource
+   name: unifont.ttf
+   type: font/ttf
+   url: https://gcore.jsdelivr.net/npm/@fontpkg/unifont@15.0.1/unifont-15.0.01.ttf
+   url: https://unifoundry.com/pub/unifont/unifont-15.0.01/font-builds/unifont-15.0.01.ttf
+   license: SIL OFL 1.1 / GNU GPL v2+ 双许可
+   note: GNU Unifont 全量字体
+   @end */
+```
+
+- `url:` 可以写多行，**从上到下依次试**，第一个成功的算完（国内优先放 CDN）
+- Rincy 启动/切主题时会检查这些资源，**缺了就在「CSS 主题」设置栏提示**，
+  给「下载」「导入」两个按钮
+- **导入不检查文件名是否正确**：用户选什么都按声明的 `name` 存放
+- 资源落在 `DATA_DIR/themes/resources/`，由 `/api/themes/resources/<名字>` 提供
+- 主题里用 `url('/api/themes/resources/<名字>')` 引用；资源没到位就自动回退系统字体
 
 ## 快速开始
 
