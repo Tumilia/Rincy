@@ -309,3 +309,11 @@ settings.theme_res_downloading = Downloading {name}, large files may take a whil
 settings.theme_res_ok = {name} is ready
 settings.theme_res_failed = Resource failed: {msg}
 settings.theme_res_no_url = This resource has no download link, please import the file manually
+
+# ---- External resource download confirmation ----
+settings.theme_res_confirm_title = Confirm external resource download
+settings.theme_res_confirm_name = Resource name: {name}
+settings.theme_res_confirm_license = License: {license}
+settings.theme_res_confirm_note = Note: {note}
+settings.theme_res_confirm_hint = Check it before downloading. The file is stored locally for this theme; nothing is executed.
+settings.theme_res_confirm_ok = Download

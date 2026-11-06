@@ -542,3 +542,15 @@ dialog.wide-dialog { max-width: 480px; width: 92%; }
 /* 聊天操作行：重生成 / 改上一条（有对话内容时才显示） */
 .chat-actions { display: flex; align-items: center; gap: 8px; padding: 0 10px 6px; }
 .chat-actions .edit-hint { color: var(--label-tertiary, #999); font-size: var(--font-small, 12px); }
+
+/* ---- 外部资源下载确认（资源名 / 链接 / 许可）---- */
+#res-download-info { margin-bottom: 6px; }
+#res-download-info .res-line-name { font-weight: 600; margin-bottom: 6px; word-break: break-all; }
+#res-download-info .res-line-url {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--font-small); color: var(--label-secondary);
+  background: var(--bg-panel); border: 1px solid var(--border-light);
+  border-radius: var(--radius-small); padding: 6px 8px; margin-bottom: 6px;
+  word-break: break-all; user-select: text; -webkit-user-select: text;
+}
+#res-download-info .res-line-meta { font-size: var(--font-small); color: var(--label-tertiary); margin-bottom: 4px; word-break: break-all; }

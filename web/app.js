@@ -698,6 +698,43 @@ async function refreshThemeResources() {
   box.hidden = false;
 }
 
+// 下载外部资源前先确认：把资源名和下载链接摆出来给用户看（安全考虑）
+function openResourceDownloadConfirm(res) {
+  return new Promise((resolve) => {
+    const dlg = $('#res-download-dialog');
+    const info = $('#res-download-info');
+    if (!dlg || !info) { resolve(true); return; }
+    info.textContent = '';
+    const addLine = (cls, text) => {
+      const d = document.createElement('div');
+      d.className = cls;
+      d.textContent = text;   // 不用 innerHTML：资源名/URL 来自 CSS 文件，可能带恶意内容
+      info.appendChild(d);
+    };
+    addLine('res-line-name', t('settings.theme_res_confirm_name', { name: res.name }));
+    for (const u of (res.urls || [])) addLine('res-line-url', u);
+    if (res.license) addLine('res-line-meta', t('settings.theme_res_confirm_license', { license: res.license }));
+    if (res.note) addLine('res-line-meta', t('settings.theme_res_confirm_note', { note: res.note }));
+    addLine('res-line-meta', t('settings.theme_res_confirm_hint'));
+
+    const ok = $('#btn-res-download-ok');
+    const cancel = $('#btn-res-download-cancel');
+    const done = (v) => {
+      ok.removeEventListener('click', onOk);
+      cancel.removeEventListener('click', onCancel);
+      dlg.removeEventListener('close', onCancel);
+      resolve(v);
+    };
+    // 先 resolve 再 close：close 会触发 'close' 事件，会被当成取消
+    const onOk = () => { done(true); dlg.close(); };
+    const onCancel = () => { done(false); };
+    ok.addEventListener('click', onOk);
+    cancel.addEventListener('click', onCancel);
+    dlg.addEventListener('close', onCancel);
+    dlg.showModal();
+  });
+}
+
 async function downloadThemeResource() {
   let missing = (state.themeMissing || []);
   if (!missing.length) {
@@ -713,6 +750,9 @@ async function downloadThemeResource() {
   }
   const withUrl = missing.find((r) => (r.urls || []).length);
   if (!withUrl) { toast(t('settings.theme_res_no_url'), { err: true }); return; }
+  // 安全：下载前把资源名和链接摆出来，用户确认了才下
+  const ok = await openResourceDownloadConfirm(withUrl);
+  if (!ok) return;
   toast(t('settings.theme_res_downloading', { name: withUrl.name }));
   try {
     await api('/api/themes/resources/download', {
@@ -803,6 +843,12 @@ function bindLangAndCssTheme() {
 }
 
 // ---------- 轻提示（右上角，自动消失） ----------
+// 当前该显示浮层的容器：最上层打开的 <dialog>（top layer），否则 body
+function toastHost() {
+  const open = Array.from(document.querySelectorAll('dialog[open]'));
+  return open.length ? open[open.length - 1] : document.body;
+}
+
 function toast(msg, opts) {
   const o = opts || {};
   const el = document.createElement('div');
@@ -823,7 +869,9 @@ function toast(msg, opts) {
   };
   btn.addEventListener('click', (e) => { e.stopPropagation(); dismiss(); });
   el.appendChild(btn);
-  document.body.append(el);
+  // <dialog> 走浏览器 top layer：挂在 body 上的 toast 会被设置弹窗盖住（看着像"弹窗在设置下面"）。
+  // 所以挂到当前最上层的打开的 dialog 里，没有打开的 dialog 才挂 body。
+  toastHost().append(el);
   setTimeout(() => el.classList.add('show'), 10);
   setTimeout(dismiss, o.ms || (o.err ? 6000 : 3200));
   return el;

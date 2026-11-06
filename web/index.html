@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Rincy</title>
-<link rel="stylesheet" href="/style.css?v=1.14.0">
+<link rel="stylesheet" href="/style.css?v=1.14.1">
 </head>
 <body>
 <div class="app" id="app">
@@ -393,6 +393,15 @@
 </dialog>
 
 <!-- 导出智能体：普通 / 交接 / 归档 -->
+<dialog id="res-download-dialog">
+  <h3 data-i18n="settings.theme_res_confirm_title">确认下载外部资源</h3>
+  <div id="res-download-info"></div>
+  <div class="dialog-btns">
+    <button class="pill-btn small" id="btn-res-download-ok" data-i18n="settings.theme_res_confirm_ok">下载</button>
+    <button class="pill-btn small ghost" id="btn-res-download-cancel" data-i18n="common.cancel">取消</button>
+  </div>
+</dialog>
+
 <dialog id="export-mode-dialog">
   <h3 data-i18n="exp.title">导出智能体</h3>
   <div class="preset-row" id="exp-mode-row">
@@ -505,7 +514,7 @@ setTimeout(function () {
   if (miss.length) window.__bootErr('内核过旧：缺少 ' + miss.join(', ') + '。请更新「系统 WebView」或系统。Engine too old: missing ' + miss.join(', ') + ' — update your system WebView or OS.');
 }, 300);
 </script>
-<script>window.__RINCY_PAYLOAD_VERSION__ = "1.14.0";</script>
-<script src="/app.js?v=1.14.0"></script>
+<script>window.__RINCY_PAYLOAD_VERSION__ = "1.14.1";</script>
+<script src="/app.js?v=1.14.1"></script>
 </body>
 </html>
