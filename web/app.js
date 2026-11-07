@@ -614,6 +614,40 @@ const COLOR_SETS = {
       '--accent': '#7c8cff',
     },
   },
+  // theSift：复古灰玫瑰 × 雾霾蓝 × 灰青，八支颜色各归其位
+  'theSift': {
+    name: 'theSift',
+    vars: {
+      '--bg-base': '#FBF4F5',                  // 极浅粉白（取自 #F77789）
+      '--bg-panel': '#EDF2F7',                 // 冷调面板（#73B8E8 / #AABCCF）
+      '--label-primary': '#30605B',            // 深墨绿：正文
+      '--label-secondary': '#5F8E8B',          // 灰青：次要文本
+      '--label-tertiary': '#AABCCF',           // 雾霾蓝：辅助文本
+      '--border-light': 'rgba(247,119,137,.14)',  // #F77789 淡描边
+      '--border-medium': 'rgba(191,140,144,.32)',  // #BF8C90 深描边
+      '--accent': '#A94C59',                   // 深玫瑰红做主色（配白字对比度够）
+      '--dot-ok': '#5F8E8B',
+      '--dot-warn': '#EFA3A8',
+      '--dot-err': '#A94C59',
+      '--dot-run': '#73B8E8',
+    },
+  },
+  // chatGreen：微信那套绿 —— 聊天底色 #EDEDED、主色 #07C160、灰 #BFBFBF
+  'chatGreen': {
+    name: 'chatGreen',
+    vars: {
+      '--bg-base': '#EDEDED',
+      '--bg-panel': '#F7F7F7',
+      '--label-primary': '#222222',
+      '--label-secondary': '#666666',
+      '--label-tertiary': '#BFBFBF',
+      '--border-light': 'rgba(0,0,0,.06)',
+      '--border-medium': '#BFBFBF',
+      '--accent': '#07C160',
+      '--dot-ok': '#07C160',
+      '--dot-run': '#07C160',
+    },
+  },
   'sakura': {
     name: '樱花',
     vars: {

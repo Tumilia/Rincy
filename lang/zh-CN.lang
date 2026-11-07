@@ -243,6 +243,8 @@ theme.set.rin-warmgray-light = Rin WarmGray Light
 theme.set.rin-warmgray-dark = Rin WarmGray Dark
 theme.set.midnight = midnight
 theme.set.sakura = sakura
+theme.set.theSift = theSift
+theme.set.chatGreen = chatGreen
 
 theme.custom_new = 新建颜色集
 theme.custom_edit = 编辑
