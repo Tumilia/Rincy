@@ -618,11 +618,13 @@ const COLOR_SETS = {
   'theSift': {
     name: 'theSift',
     vars: {
-      '--bg-base': '#FBF4F5',                  // 极浅粉白（取自 #F77789）
-      '--bg-panel': '#EDF2F7',                 // 冷调面板（#73B8E8 / #AABCCF）
-      '--label-primary': '#30605B',            // 深墨绿：正文
-      '--label-secondary': '#5F8E8B',          // 灰青：次要文本
-      '--label-tertiary': '#AABCCF',           // 雾霾蓝：辅助文本
+      '--bg-base': '#73B8E8',                  // 天蓝当底色（#73B8E8 原色）
+      '--bg-panel': '#EDF2F7',                 // 冷调浅面板：气泡/卡片仍保持易读
+      // 底色换成天蓝后，正文色从 #30605B / #5F8E8B 各压暗一档，
+      // 否则深墨绿落在天蓝上对比度只有 2.8:1，看不清。
+      '--label-primary': '#1E403C',            // 深墨绿压暗：正文（天蓝上 ~4.5:1）
+      '--label-secondary': '#2F5E59',          // 灰青压暗：次要文本
+      '--label-tertiary': '#3A6862',           // 灰青压暗：辅助文本（天蓝上 3.3:1）
       '--border-light': 'rgba(247,119,137,.14)',  // #F77789 淡描边
       '--border-medium': 'rgba(191,140,144,.32)',  // #BF8C90 深描边
       '--accent': '#A94C59',                   // 深玫瑰红做主色（配白字对比度够）
