@@ -124,6 +124,28 @@ And Rin is not.
 - 资源落在 `DATA_DIR/themes/resources/`，由 `/api/themes/resources/<名字>` 提供
 - 主题里用 `url('/api/themes/resources/<名字>')` 引用；资源没到位就自动回退系统字体
 
+## 颜色集：theSift 的来历
+
+内置色系 `theSift` 取自《我的世界》2027 年新维度 **筛界（The Sift）** 的官方公布画面
+（[Minecraft Wiki: The Sift](https://minecraft.wiki/w/The_Sift)）。八支颜色不是随手配的，
+对应维度里的实体元素：
+
+| 颜色 | 维度里的元素（Wiki 描述） | 用在界面哪 |
+| --- | --- | --- |
+| `#30605B` `#5F8E8B` | **Sift stone** —— "a dark teal rock that acts as the stone" | 正文 / 次要文本 |
+| `#A94C59` `#BF8C90` | **Sift dirt** —— "a dark pink dirt-like block" | 主色 / 深描边 |
+| `#F77789` `#EFA3A8` | **Sift grass** —— 深鲑粉与浅鲑粉两种草方块 | 淡描边 / 状态告警点 |
+| `#AABCCF` | 高空雾霭（画面里占 4%，集中在上部） | 辅助文本 |
+| `#73B8E8` | 天蓝（**非**图中天空色） | 底色 |
+
+两点说明：
+
+- 底色 `#73B8E8` 是按需求指定的天蓝。实际官方画面里它只有零星高光像素（11～83 px），
+  真正的天空/雾气色是 `#AABCCF`；想要"筛界天空"那种灰蓝雾感，把 `--bg-base` 换成
+  `#AABCCF` 更贴（正文对比度还更高，约 5.8:1）。
+- 底色定成天蓝后，石头色压上去只有 2.8:1 看不清，所以 `--label-primary` / `--label-secondary`
+  / `--label-tertiary` 是同支石头色各压暗一档的延伸，不是新颜色。
+
 ## 快速开始
 
 > 🐣 **完全不懂技术？** 请看图文教程 [quick-start.md](quick-start.md)——手把手教你装好并聊上第一句。
