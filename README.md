@@ -1,12 +1,5 @@
 # Rincy
 
-> [!NOTE]
-> **Android 启动器是 Termux 的非官方衍生版。**
-> Rincy 启动器基于 [Termux](https://github.com/termux/termux-app)（GPLv3）修改，与 Termux 官方项目**无隶属关系**，
-> 未获 Termux 官方背书；Termux 的名称与商标归其作者所有。
-> 完整对应源码与复现方式见 Rincy-Launcher 仓库的 `SOURCE.md`。
-> 本体（`src/`、`web/`、`lang/`、`themes/`、`scripts/`）为独立实现，MIT 许可。
-
 [下载](https://github.com/MC2049/Rincy/releases) · [下载 · CodeTrunk](https://repos.codetrunk.eu/mc2049/Rincy/releases) · [下载 · Gitee](https://gitee.com/MC2049/Rincy/releases) · [反馈](https://github.com/MC2049/Rincy/issues) · [讨论](https://github.com/MC2049/Rincy/discussions)
 
 **用你最顺手的方式，创建属于你的智能体。**
@@ -16,14 +9,6 @@ Rincy 是 Rin AI 家族的第一款产品。
 开源、本地运行、面向所有人。
 
 不是 SaaS。数据在你自己的设备上。
-
----
-
-## Rin 这个名字
-
-Rin comes from ~~the author's crush~~ a common name of girl.
-
-And Rin is not.
 
 ---
 
@@ -123,28 +108,6 @@ And Rin is not.
 - **导入不检查文件名是否正确**：用户选什么都按声明的 `name` 存放
 - 资源落在 `DATA_DIR/themes/resources/`，由 `/api/themes/resources/<名字>` 提供
 - 主题里用 `url('/api/themes/resources/<名字>')` 引用；资源没到位就自动回退系统字体
-
-## 颜色集：theSift 的来历
-
-内置色系 `theSift` 取自《我的世界》2027 年新维度 **筛界（The Sift）** 的官方公布画面
-（[Minecraft Wiki: The Sift](https://minecraft.wiki/w/The_Sift)）。八支颜色不是随手配的，
-对应维度里的实体元素：
-
-| 颜色 | 维度里的元素（Wiki 描述） | 用在界面哪 |
-| --- | --- | --- |
-| `#30605B` `#5F8E8B` | **Sift stone** —— "a dark teal rock that acts as the stone" | 正文 / 次要文本 |
-| `#A94C59` `#BF8C90` | **Sift dirt** —— "a dark pink dirt-like block" | 主色 / 深描边 |
-| `#F77789` `#EFA3A8` | **Sift grass** —— 深鲑粉与浅鲑粉两种草方块 | 淡描边 / 状态告警点 |
-| `#AABCCF` | 高空雾霭（画面里占 4%，集中在上部） | 辅助文本 |
-| `#73B8E8` | 天蓝（**非**图中天空色） | 底色 |
-
-两点说明：
-
-- 底色 `#73B8E8` 是按需求指定的天蓝。实际官方画面里它只有零星高光像素（11～83 px），
-  真正的天空/雾气色是 `#AABCCF`；想要"筛界天空"那种灰蓝雾感，把 `--bg-base` 换成
-  `#AABCCF` 更贴（正文对比度还更高，约 5.8:1）。
-- 底色定成天蓝后，石头色压上去只有 2.8:1 看不清，所以 `--label-primary` / `--label-secondary`
-  / `--label-tertiary` 是同支石头色各压暗一档的延伸，不是新颜色。
 
 ## 快速开始
 
@@ -285,6 +248,13 @@ Rincy/
 
 ## Android 版
 
+> [!NOTE]
+> **Android 启动器是 Termux 的非官方衍生版。**
+> Rincy 启动器基于 [Termux](https://github.com/termux/termux-app)（GPLv3）修改，与 Termux 官方项目**无隶属关系**，
+> 未获 Termux 官方背书；Termux 的名称与商标归其作者所有。
+> 完整对应源码与复现方式见 Rincy-Launcher 仓库的 `SOURCE.md`。
+> 本体（`src/`、`web/`、`lang/`、`themes/`、`scripts/`）为独立实现，MIT 许可。
+
 已发布，下载 APK 直接安装（启动器源码在 [Rincy-launcher](https://github.com/MC2049/Rincy-launcher)）：
 
 - [Releases · GitHub](https://github.com/MC2049/Rincy/releases)
@@ -361,6 +331,18 @@ termux-app v0.118.3（commit `5b657c6`，GPLv3）+ `Rincy-Launcher` 的 `scripts
 - **Node.js / nodejs-mobile / Termux** — 载荷跑在 Node 上；Android 端的两种活法（bootstrap 独立进程 / libnode 进程内嵌）与终端能力，都站在它们的肩膀上。
 - **OpenClaw** — 配置文件格式（`SOUL.md` / `AGENTS.md` / `memory.md`）与记忆压缩注入纪律的来源。
 - **DSH / DSHA App** — 本项目就是用 DSHA App 上的 DeepSeek Harness 制作的：写代码、构建、发布，全流程在这台 Android 设备上完成。
+
+---
+
+## Rin 这个名字
+
+Rin comes from ~~the author's crush~~ a common name of girl.
+
+Rin 同时是个递归缩写（GNU 式：GNU = GNU's Not Unix）：
+
+**Rin = Rin Is Not**
+
+至于 Not 什么，看场景——比如：Rin Is Not Code Yet.
 
 ---
 
