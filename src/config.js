@@ -90,9 +90,11 @@ function clampParams(input) {
   return out;
 }
 
-// 自定义颜色集清洗：只认 8 个核心变量，颜色值必须是短字符串（任意 CSS 颜色写法），
-// 名称 ≤ 24 字，最多 12 套。id 缺失就补一个，绝不因为脏数据丢整套设置。
+// 自定义颜色集清洗：只认 8 个核心变量（必填）+ 4 个状态点颜色（可选），颜色值必须是
+// 短字符串（任意 CSS 颜色写法），名称 ≤ 24 字，最多 12 套。id 缺失就补一个，
+// 绝不因为脏数据丢整套设置。
 const COLOR_VAR_KEYS = ['--bg-base', '--bg-panel', '--label-primary', '--label-secondary', '--label-tertiary', '--border-light', '--border-medium', '--accent'];
+const COLOR_DOT_KEYS = ['--dot-ok', '--dot-warn', '--dot-err', '--dot-run'];
 function sanitizeCustomSets(raw) {
   if (!Array.isArray(raw)) return [];
   const out = [];
@@ -106,6 +108,11 @@ function sanitizeCustomSets(raw) {
       vars[k] = val.trim();
     }
     if (!ok) continue;
+    // 状态点颜色可选（内置色板有；元灵/用户给自定义集配的点颜色也要能存下来）
+    for (const k of COLOR_DOT_KEYS) {
+      const val = cs.vars?.[k];
+      if (typeof val === 'string' && val.trim() && val.length <= 60) vars[k] = val.trim();
+    }
     out.push({
       id: String(cs.id || 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)).slice(0, 24),
       name: (String(cs.name || '').trim() || '我的颜色集').slice(0, 24),

@@ -1272,6 +1272,17 @@ async function loadSettings() {
   state.settings = settings;
 }
 
+// 元灵动了主题（theme_colors / theme_css / theme_delete）：重拉设置并立即生效，
+// 不用等用户重开设置页。失败就静默——下次打开设置页会再刷新。
+async function refreshThemesAfterMetasoul() {
+  try {
+    const { settings } = await api('/api/settings');
+    state.settings = settings;
+    applyTheme(settings.theme);
+  } catch { /* 拉不到就下次再刷 */ }
+  try { await renderCssThemeList(); } catch { /* 同上 */ }
+}
+
 function openSettingsDialog() {
   renderSettingsDialog();
   renderEngineList();
@@ -1925,11 +1936,15 @@ async function send(opts = {}) {
         if (j.applied && j.applied.length) {
           toast(t('metasoul.toast', { n: j.applied.length }));
           refreshAgents();
+          if (j.applied.some((a) => String(a.op || '').startsWith('theme_'))) refreshThemesAfterMetasoul();
         }
         if (j.errors && j.errors.length) toast(t('metasoul.fail', { e: j.errors[0].error }), { err: true });
       } else if (curEvent === 'done' && typeof j.full === 'string') {
         aiBubble.t.innerHTML = renderMarkdown(j.full) || '…';
-        if (j.applied && j.applied.length) refreshAgents();
+        if (j.applied && j.applied.length) {
+          refreshAgents();
+          if (j.applied.some((a) => String(a.op || '').startsWith('theme_'))) refreshThemesAfterMetasoul();
+        }
         if (regenerate) loadHistory(); // 重生成后重载：挂上 ‹ n/m › 版本切换器
       } else if (j.message) {
         aiBubble.t.textContent = cnNetHint(j.message); // 人话报错，不吞消息（CN 环境附可达性提示）

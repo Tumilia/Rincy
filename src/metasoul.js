@@ -17,6 +17,15 @@ const METASOUL_NAME = '元灵 | Metasoul';
 // 写回白名单：这些文件允许元灵改
 const WRITABLE_FILES = ['SOUL.md', 'AGENTS.md', 'IDENTITY.md', 'memory.md'];
 
+// 主题写回：颜色集存 settings.theme.custom_sets，CSS 主题存 DATA_DIR/themes/*.css。
+// 8 个核心键与服务端 config.COLOR_VAR_KEYS 保持一致（缺一不可，sanitize 会整条丢弃）；
+// 状态点颜色可选（内置色板有，自定义集给不给都行）。
+const THEME_COLOR_KEYS = ['--bg-base', '--bg-panel', '--label-primary', '--label-secondary',
+  '--label-tertiary', '--border-light', '--border-medium', '--accent'];
+const THEME_DOT_KEYS = ['--dot-ok', '--dot-warn', '--dot-err', '--dot-run'];
+// 颜色值只认 #hex / rgb(a) / hsl / 常见英文色名这一类字符，拒绝 url(、分号、花括号等注入面
+const THEME_COLOR_RE = /^[#a-zA-Z][a-zA-Z0-9 #%.,()\-]{0,59}$/;
+
 function isMetasoul(meta) {
   return Boolean(meta && meta.builtin && meta.id === METASOUL_ID);
 }
@@ -88,7 +97,9 @@ function clip(s, n) {
 function buildSnapshot(config) {
   const agents = config.listAgents().filter((a) => a.id !== METASOUL_ID);
   if (!agents.length) {
-    return '## 管辖范围\n\n（还没有其它智能体。用户创建后，你就能看到并管理它们。）';
+    const th = themeBlock(config);
+    return '## 管辖范围\n\n（还没有其它智能体。用户创建后，你就能看到并管理它们。）'
+      + (th ? '\n\n' + th.replace(/^---\n/, '') : '');
   }
   const BUDGET = 40000;
   const parts = [`## 管辖范围（共 ${agents.length} 个智能体，内容已注入）`, ''];
@@ -112,7 +123,34 @@ function buildSnapshot(config) {
   if (skipped.length) {
     parts.push(`---\n### 其余 ${skipped.length} 个智能体（内容因篇幅未展开，只有名单）\n` + skipped.join('\n'));
   }
-  return parts.join('\n');
+  return parts.join('\n') + (function () {
+    const th = themeBlock(config);
+    return th ? '\n' + th : '';
+  })();
+}
+
+// 主题现状（拼进快照，让元灵知道已有哪些主题、修改时用原样 id/名字）
+function themeBlock(config) {
+  try {
+    const s = config.readSettings();
+    const sets = (s.theme.custom_sets || []).map((c) => `${c.id}（${c.name}）`);
+    let custom = [];
+    try {
+      custom = fs.readdirSync(path.join(config.DATA_DIR, 'themes'))
+        .filter((f) => f.endsWith('.css')).map((f) => f.slice(0, -4));
+    } catch { /* 目录还没有 */ }
+    let builtin = [];
+    try {
+      builtin = fs.readdirSync(path.join(__dirname, '..', 'themes'))
+        .filter((f) => f.endsWith('.css')).map((f) => f.slice(0, -4));
+    } catch { /* 内置目录异常时忽略 */ }
+    if (!sets.length && !custom.length && !builtin.length) return '';
+    const lines = ['---\n### 主题现状', ''];
+    if (builtin.length) lines.push(`内置 CSS 主题（不可删）：${builtin.join('、')}`);
+    if (custom.length) lines.push(`自定义 CSS 主题：${custom.join('、')}`);
+    if (sets.length) lines.push(`自定义颜色集：${sets.join('、')}`);
+    return lines.join('\n') + '\n';
+  } catch { return ''; }
 }
 
 // 操作协议说明（拼进 system prompt）
@@ -136,10 +174,31 @@ function protocolBlock() {
     '{"op":"create","name":"名字","description":"一句话简介","soul_profile":"大段详细人设","speech_style":"说话特征","address_user":"怎么称呼用户","catchphrases":["口头禅1"],"taboo":"禁忌","extra_requirements":"额外要求"}',
     '```',
     '',
+    '创建或修改自定义颜色集（8 个核心键必须全给；状态点颜色可选；同名 id 覆盖旧值，',
+    'id 用小写字母/数字/连字符，不要与内置色板重名）：',
+    '',
+    '```metasoul',
+    '{"op":"theme_colors","id":"dusk-gold","name":"暮金","vars":{"--bg-base":"#101418","--bg-panel":"#1a2027","--label-primary":"#e8e2d6","--label-secondary":"#a89f8f","--label-tertiary":"#7d7568","--border-light":"rgba(255,255,255,.07)","--border-medium":"rgba(255,255,255,.16)","--accent":"#d4a24e","--dot-ok":"#7fae8f"}}',
+    '```',
+    '',
+    '创建或修改 CSS 主题（css 是完整 CSS 文件内容，同名覆盖；需要外部字体时在 CSS 开头',
+    '用 @rincy-resource 声明，系统会引导用户下载）：',
+    '',
+    '```metasoul',
+    '{"op":"theme_css","name":"暮色","css":"/* 完整 CSS */"}',
+    '```',
+    '',
+    '删除主题（kind=colors 删颜色集、kind=css 删 CSS 主题；内置 CSS 主题不在自定义目录，天然删不到）：',
+    '',
+    '```metasoul',
+    '{"op":"theme_delete","kind":"css","id":"暮色"}',
+    '```',
+    '',
     '规则：',
     '- 除 name 外 create 的字段都可省略；soul_profile 里写完整人设（经历、性格、说话习惯等）。',
     '- write 的 content 必须是文件完整的新内容（不是增量）；JSON 里换行写成 \\n。',
     '- 改 agent.json（temperature 等参数）时保持 JSON 合法，且不要动 id 和 builtin 字段。',
+    '- 主题操作同理：颜色集/CSS 主题都是整份覆盖；建好的主题在「设置 → 主题」里选择生效。',
     '- 新建后记得在正文里告诉用户新智能体的名字。改动之外，用一句话说明你做了什么。',
     '- id 必须用「管辖范围」里括号中的原样 id。',
   ].join('\n');
@@ -156,6 +215,19 @@ function parseWrites(full) {
       const j = JSON.parse(body.trim());
       if (j.op === 'create' && typeof j.name === 'string' && j.name.trim()) {
         ops.push({ op: 'create', fields: j });
+        return '';
+      }
+      // 主题操作：颜色集 / CSS 主题 / 删除（结构校验统一在 applyOps，报错带回给用户）
+      if (j.op === 'theme_colors') {
+        ops.push({ op: 'theme_colors', fields: j });
+        return '';
+      }
+      if (j.op === 'theme_css') {
+        ops.push({ op: 'theme_css', name: j.name, css: j.css });
+        return '';
+      }
+      if (j.op === 'theme_delete') {
+        ops.push({ op: 'theme_delete', kind: j.kind, id: j.id });
         return '';
       }
       const agent = typeof j.agent === 'string' ? j.agent.trim() : '';
@@ -189,6 +261,70 @@ function applyOps(ops, config, actor) {
         if (Array.isArray(f.catchphrases) && f.catchphrases.length) patch.catchphrases = f.catchphrases;
         if (Object.keys(patch).length) config.updateAgent(created.id, patch);
         applied.push({ op: 'create', agent: created.id, name: created.name });
+        continue;
+      }
+      // ---- theme_colors：创建/更新自定义颜色集（settings.theme.custom_sets）----
+      if (w.op === 'theme_colors') {
+        const t = w.fields || {};
+        const id = String(t.id || '').trim().toLowerCase();
+        if (!/^[a-z0-9][a-z0-9-]{1,23}$/.test(id)) {
+          throw new Error('颜色集 id 不合法（小写字母/数字/连字符，2-24 位）：' + t.id);
+        }
+        const name = String(t.name || '').trim().slice(0, 24) || id;
+        const vars = {};
+        for (const k of THEME_COLOR_KEYS) {
+          const v = String((t.vars || {})[k] || '').trim();
+          if (!v) throw new Error('缺少必需颜色 ' + k + '（8 个核心键都必须给出）');
+          if (!THEME_COLOR_RE.test(v)) throw new Error('颜色值不合法 ' + k + ': ' + v);
+          vars[k] = v;
+        }
+        for (const k of THEME_DOT_KEYS) {
+          const v = String((t.vars || {})[k] || '').trim();
+          if (v) {
+            if (!THEME_COLOR_RE.test(v)) throw new Error('颜色值不合法 ' + k + ': ' + v);
+            vars[k] = v;
+          }
+        }
+        const s = config.readSettings();
+        const sets = (s.theme.custom_sets || []).filter((c) => c.id !== id);
+        sets.push({ id, name, vars });
+        config.writeSettings({ theme: { custom_sets: sets } });
+        applied.push({ op: 'theme_colors', id, name });
+        continue;
+      }
+      // ---- theme_css：创建/更新 CSS 主题（DATA_DIR/themes/<name>.css）----
+      if (w.op === 'theme_css') {
+        const name = String(w.name || '').trim().replace(/\.css$/i, '');
+        if (!name || name.length > 60 || /[\\/:*?"<>|]|\.\./.test(name)) {
+          throw new Error('CSS 主题名不合法：' + w.name);
+        }
+        const css = String(w.css || '');
+        if (!css.trim()) throw new Error('CSS 内容为空');
+        if (css.length > 200 * 1024) throw new Error('CSS 过大（上限 200KB）');
+        const dir = path.join(config.DATA_DIR, 'themes');
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, name + '.css'), css, 'utf8');
+        applied.push({ op: 'theme_css', name });
+        continue;
+      }
+      // ---- theme_delete：删除自定义颜色集或 CSS 主题 ----
+      if (w.op === 'theme_delete') {
+        const kind = String(w.kind || '').trim();
+        const id = String(w.id || '').trim().replace(/\.css$/i, '');
+        if (!id) throw new Error('theme_delete 缺少 id');
+        if (kind === 'colors') {
+          const s = config.readSettings();
+          config.writeSettings({ theme: { custom_sets: (s.theme.custom_sets || []).filter((c) => c.id !== id) } });
+          applied.push({ op: 'theme_delete', kind: 'colors', id });
+        } else if (kind === 'css') {
+          if (id.length > 60 || /[\\/:*?"<>|]|\.\./.test(id)) throw new Error('主题名不合法：' + id);
+          const file = path.join(config.DATA_DIR, 'themes', id + '.css');
+          if (!fs.existsSync(file)) throw new Error('CSS 主题不存在：' + id);
+          fs.unlinkSync(file);
+          applied.push({ op: 'theme_delete', kind: 'css', id });
+        } else {
+          throw new Error('theme_delete 的 kind 必须是 colors 或 css');
+        }
         continue;
       }
       // ---- write ----
@@ -235,11 +371,17 @@ function applyOps(ops, config, actor) {
 function fallbackText(applied) {
   if (!applied.length) return '';
   const created = applied.filter((a) => a.op === 'create');
-  const written = applied.filter((a) => a.op !== 'create');
+  const written = applied.filter((a) => a.op === 'write');
+  const colors = applied.filter((a) => a.op === 'theme_colors');
+  const cssT = applied.filter((a) => a.op === 'theme_css');
+  const delT = applied.filter((a) => a.op === 'theme_delete');
   const bits = [];
   if (created.length) bits.push('已创建：' + created.map((a) => a.name).join('、'));
   if (written.length) bits.push('已修改 ' + written.length + ' 个文件：' + written.map((a) => a.name + '/' + a.file).join('、'));
-  return bits.join('；') + '。';
+  if (colors.length) bits.push('颜色集：' + colors.map((a) => a.name).join('、'));
+  if (cssT.length) bits.push('CSS 主题：' + cssT.map((a) => a.name).join('、'));
+  if (delT.length) bits.push('已删除 ' + delT.length + ' 个主题');
+  return bits.join('；') + '。（颜色集与 CSS 主题在「设置 → 主题」里选择生效）';
 }
 
 module.exports = {
