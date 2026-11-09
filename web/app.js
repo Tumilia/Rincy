@@ -1281,6 +1281,8 @@ async function refreshThemesAfterMetasoul() {
     applyTheme(settings.theme);
   } catch { /* 拉不到就下次再刷 */ }
   try { await renderCssThemeList(); } catch { /* 同上 */ }
+  // 颜色集卡片也在设置对话框里：开着的时候同步重渲染，否则刚建的主题要重开才出现
+  try { renderThemeUI(); } catch { /* 元素未就绪时忽略 */ }
 }
 
 function openSettingsDialog() {

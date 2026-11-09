@@ -315,7 +315,13 @@ async function handleChat(req, res) {
         const parsed = metasoul.parseWrites(roundFull);
         const r = metasoul.applyOps(parsed.ops, config, meta.name);
         applied = r.applied;
-        if (r.errors.length) send('metasoul', { errors: r.errors });
+        // 坏块（JSON 解析失败/结构不认识）不能静默吞掉——否则元灵口头说"做好了"
+        // 而什么都没发生，用户对着设置页一头雾水。把计数并进 errors 一起报给界面。
+        if (r.errors.length || parsed.bad) {
+          const errors = r.errors.slice();
+          if (parsed.bad) errors.push({ op: '', agent: '', file: '', error: `有 ${parsed.bad} 个操作块格式错误被忽略（JSON 解析失败或结构不认识）` });
+          send('metasoul', { errors });
+        }
         roundFull = parsed.cleaned || metasoul.fallbackText(applied) || roundFull;
         if (applied.length) send('metasoul', { applied });
       }
