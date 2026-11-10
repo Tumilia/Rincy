@@ -1613,7 +1613,7 @@ function bindClearMemory() {
   });
 }
 
-// ---------- 聊天记录（从完整本地存档渲染） ----------
+// ---------- 聊天记录（只从 chat.json 的结构化条目渲染） ----------
 /** 按当前查看的智能体的流状态刷新发送按钮/圆点。 */
 function refreshChatUiState() {
   const replyingNow = isReplying(state.currentId);
@@ -1628,32 +1628,20 @@ async function loadHistory() {
   const rec = streams.get(state.currentId);
   const liveBubble = (rec && !rec.finished && rec.aiBubble) ? rec.aiBubble.div : null;
   if (liveBubble) liveBubble.remove();
-  const { history, variants, breakpoint } = await api(`/api/agents/${state.currentId}/history`).catch(() => ({ history: '', variants: {}, breakpoint: null }));
+  const { entries, breakpoint } = await api(`/api/agents/${state.currentId}/history`).catch(() => ({ entries: [], breakpoint: null }));
   state.breakpoint = breakpoint || null; // 服务端断点（中断续写用）
   const msgs = $('#chat-messages');
   msgs.innerHTML = '';
-  let cur = null, inThought = false;
-  const bubbles = [];
-  for (const line of String(history).split('\n')) {
-    const m = line.match(/^## \[([^\]]*)\] (.+)$/);
-    if (m) { if (cur) bubbles.push(cur); cur = { who: m[2].trim(), text: '', thought: '' }; inThought = false; continue; }
-    if (!cur) continue;
-    // 存档里的思考过程包在 ```思考 围栏里——必须单独归入 thought，
-    // 否则刷新后思考内容会被当成正文拼到回答末尾（还渲染成代码框）
-    const t = line.trim();
-    if (t === '```思考') { inThought = true; continue; }
-    if (inThought && t === '```') { inThought = false; continue; }
-    if (!t) continue;
-    if (inThought) cur.thought += (cur.thought ? '\n' : '') + t;
-    else cur.text += (cur.text ? '\n' : '') + t;
-  }
-  if (cur) bubbles.push(cur);
   let aiN = 0;
-  for (const b of bubbles) {
-    if (b.who === '用户') { addBubble('me', b.text); continue; }
+  for (const e of (Array.isArray(entries) ? entries : [])) {
+    // 用户消息 → 我方气泡；AI 条目自带 thought 与重生成分支（versions 内嵌）
+    if (e.kind === 'user') { addBubble('me', e.text || ''); continue; }
     aiN++;
-    const vm = variants && variants[String(aiN)];
-    addBubble('ai', b.text, { thought: b.thought, variants: vm, aiN });
+    const versions = Array.isArray(e.versions) ? e.versions : [];
+    const vm = versions.length > 1
+      ? { count: versions.length, pos: Math.min(Math.max(0, Number.isInteger(e.variant) ? e.variant : versions.length - 1), versions.length - 1) }
+      : null;
+    addBubble('ai', e.text || '', { thought: e.thought || '', variants: vm, aiN });
   }
   // 服务端断点：半截回复渲染成最后一颗 AI 气泡——
   // 否则 DOM 结尾是用户气泡，"重新生成"会把用户消息当最后一颗删掉（1.10.0 实测）

@@ -650,7 +650,9 @@ async function exportAgentVariant(agentId, opts = {}) {
     if (opts.mode === 'handover') {
       fs.writeFileSync(path.join(dst, 'HANDOVER.md'), String(opts.note || ''), 'utf8');
       if (opts.includeHistory === false) {
-        try { fs.rmSync(path.join(dst, 'history', 'chat.md'), { force: true }); } catch {}
+        for (const f of ['chat.json', 'chat.md', 'variants.json']) {
+          try { fs.rmSync(path.join(dst, 'history', f), { force: true }); } catch {}
+        }
       }
     } else if (opts.mode === 'archive') {
       fs.writeFileSync(path.join(dst, 'ARCHIVE.md'), String(opts.note || ''), 'utf8');

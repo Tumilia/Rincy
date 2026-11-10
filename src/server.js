@@ -138,10 +138,10 @@ function buildMessages(meta, text) {
       messages.push({ role: 'user', content: PAST_PREFIX + mem + PAST_SUFFIX });
     }
   } else {
-    // 孟婆关：完整对话记录照常全量发送
-    for (const e of memory.parseHistory(memory.readHistory(dir))) {
+    // 孟婆关：完整对话记录照常全量发送（只取当前链——重生成分支/修改分支不进上下文）
+    for (const e of memory.listEntries(dir)) {
       if (!e.text) continue;
-      messages.push({ role: e.who === '用户' ? 'user' : 'assistant', content: e.text });
+      messages.push({ role: e.kind === 'user' ? 'user' : 'assistant', content: e.text });
     }
   }
   // 交接说明 / 归档纪念：随文件存在而注入（纯数据进会话流，纪律同"此前"块）
@@ -165,6 +165,7 @@ async function handleChat(req, res) {
   if (!meta) { sendJSON(res, 404, { error: L('找不到这个智能体', 'Agent not found') }); return; }
   const regenerate = !!body?.regenerate; // 重生成：同一条用户消息换个回答
   const editing = !!body?.edit;          // 修改输入：替换上一条用户消息及其回复
+  let regenCarry = null;                 // 重生成摘下的旧回答（versions 要接回新回答上）
   let text = String(body?.message || '').trim();
   const dir = config.agentDir(meta.id);
   const isSoul = metasoul.isMetasoul(meta);
@@ -178,11 +179,9 @@ async function handleChat(req, res) {
     bpThought = String(bp.thought || '');
     text = '';
   } else if (regenerate) {
-    // 重生成前：把当前这条回答登记进它的版本表（回复分支浏览的数据来源）
-    const before = memory.parseHistory(memory.readHistory(dir)).filter((e) => e.who !== '用户');
-    if (before.length) memory.syncVariant(dir, before.length, before[before.length - 1]);
+    // 重生成前：登记当前回答进版本表并摘下（versions 随行），新回答生成后接回同一槽位
+    regenCarry = memory.popLastAI(dir);
     // 去掉末尾的 AI 回复，用最后一条用户消息重新生成（不新增用户消息）
-    memory.popLastAI(dir);
     text = memory.lastUserText(dir);
     if (!text) { sendJSON(res, 400, { error: L('没有可重生成的内容', 'Nothing to regenerate') }); return; }
     // chat.md 裁了，分层记忆（memory.md）必须跟着重建——否则孟婆开着时，
@@ -376,11 +375,11 @@ async function handleChat(req, res) {
     // 续写模式：断点全文 + 续文合成一条完整消息入档，然后清掉断点
     const totalFull = continuing ? bpFull + full : full;
     if (totalFull.trim() || thoughtText.trim()) {
-      memory.appendHistory(dir, meta.name, totalFull, ((continuing ? bpThought : '') + thoughtText) || undefined);
+      // 重生成时 carry 接回旧版本：同一槽位的历次回答都留在 chat.json 的 versions 里
+      memory.appendHistory(dir, meta.name, totalFull, ((continuing ? bpThought : '') + thoughtText) || undefined,
+        regenerate ? (regenCarry && regenCarry.versions) || [] : undefined);
     }
     memory.clearBreakpoint(dir);
-    const after = memory.parseHistory(memory.readHistory(dir)).filter((e) => e.who !== '用户');
-    if (after.length) memory.syncVariant(dir, after.length, after[after.length - 1]);
     send('done', { full: totalFull, applied });
   } catch (e) {
     flushBp(upstreamAbort.signal.aborted ? 'stopped' : 'error'); // 主动/被动中断都保断点
@@ -868,7 +867,7 @@ const server = http.createServer(async (req, res) => {
       const read = (f, n) => { try { return fs.readFileSync(path.join(dir, f), 'utf8').slice(-n); } catch { return ''; } };
       const soul = (() => { try { return fs.readFileSync(path.join(dir, 'SOUL.md'), 'utf8').slice(0, 1200); } catch { return ''; } })();
       const mem = read('memory.md', 1500);
-      const hist = memory.parseHistory(memory.readHistory(dir)).slice(-10).map((e) => (e.who === '用户' ? '用户：' : 'AI：') + String(e.text || '').slice(0, 200)).join('\n').slice(-1200);
+      const hist = memory.listEntries(dir).slice(-10).map((e) => (e.kind === 'user' ? '用户：' : 'AI：') + String(e.text || '').slice(0, 200)).join('\n').slice(-1200);
       const en = isEn();
       const sys = en
         ? 'You are helping hand over / archive an AI companion agent. Output ONLY the requested note body — no headings, no explanations, no markdown fences. Write in warm, plain prose.'
@@ -921,7 +920,7 @@ const server = http.createServer(async (req, res) => {
       if (action === 'history' && req.method === 'GET') {
         // 查看历史存档（界面"查看历史存档"入口；受 history.visible 控制）
         if (meta.history && meta.history.visible === false) { sendJSON(res, 403, { error: '这个智能体关闭了历史存档查看' }); return; }
-        sendJSON(res, 200, { history: memory.readHistory(config.agentDir(id)), variants: memory.variantMeta(config.agentDir(id)), breakpoint: memory.readBreakpoint(config.agentDir(id)) });
+        sendJSON(res, 200, { entries: memory.listEntries(config.agentDir(id)), breakpoint: memory.readBreakpoint(config.agentDir(id)) });
         return;
       }
       if (action === 'params' && req.method === 'POST') {
@@ -1028,11 +1027,10 @@ const server = http.createServer(async (req, res) => {
         try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
         const n = Number(body && body.n), idx = Number(body && body.idx);
         const agentDir = config.agentDir(id);
-        const list = memory.loadVariants(agentDir)[String(n)];
-        if (!Array.isArray(list) || !(idx >= 0 && idx < list.length)) { sendJSON(res, 400, { error: '没有这个版本' }); return; }
-        if (!memory.replaceEntryByAIIndex(agentDir, n, list[idx])) { sendJSON(res, 400, { error: '这条回复已不存在' }); return; }
+        const entry = memory.switchVersion(agentDir, n, idx);
+        if (!entry) { sendJSON(res, 400, { error: '没有这个版本' }); return; }
         memory.rebuildMemory(agentDir, config.readAgent(id));
-        sendJSON(res, 200, { ok: true, entry: list[idx], variants: memory.variantMeta(agentDir) });
+        sendJSON(res, 200, { ok: true, entry });
         return;
       }
       if (action === 'clear' && req.method === 'POST') {

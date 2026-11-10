@@ -1,8 +1,11 @@
 // Portions adapted from OpenClaw (MIT License, Copyright (c) 2026 OpenClaw Foundation)
-// memory.js — 孟婆系统（memory warden）读写
-// 职责（两件事）：
-//   ① 维护 data/agents/<id>/history/ 下的完整本地存档（聊天框显示的记录也从这儿来，只是不发给 API）
-//   ② 生成 data/agents/<id>/memory.md（分层记忆，每次请求只发这个给 API）
+// memory.js — 聊天存档 + 孟婆系统（memory warden）读写
+// 聊天存档（1.17.0 起）：data/agents/<id>/history/chat.json，单一事实来源——
+//   用户提问、模型思考、模型回答、重生成分支（entries[].versions）、修改输入分支（branches）
+//   全部在这一份 JSON 里；聊天框显示的记录只从这里加载。
+//   旧版 chat.md + variants.json 首次读取时自动迁移（原文件保留作备份，不再写入）。
+// 记忆（不受存档格式影响）：data/agents/<id>/memory.md 分层记忆，每次请求只发这个给
+//   API——重建时只取 entries 当前链，versions / branches 一律不进上下文。
 // 纪律：失败永不阻塞回复——任何读写挂了都返回空/降级，由调用方兜底。
 'use strict';
 
@@ -15,7 +18,13 @@ const path = require('path');
 const SPEED_MID_FACTOR = { fast: 1, standard: 2, slow: 3, never: Infinity };
 
 function historyFile(agentDir) {
-  return path.join(agentDir, 'history', 'chat.md');
+  return path.join(agentDir, 'history', 'chat.json');   // 单一事实来源（1.17.0 起）
+}
+function legacyMdFile(agentDir) {
+  return path.join(agentDir, 'history', 'chat.md');     // 1.16.x 及更早的存档（迁移源，保留不删）
+}
+function legacyVariantsFile(agentDir) {
+  return path.join(agentDir, 'history', 'variants.json'); // 旧版重生成分支（迁移源）
 }
 
 function now() {
@@ -37,24 +46,88 @@ function escapeEntryText(t) {
   return String(t || '').replace(/^## (?=\[)/gm, '##\u200b ');
 }
 
-// ① 完整本地存档：追加一条消息（人类可读的 Markdown，用户可直接打开看）
-function appendHistory(agentDir, who, text, thought) {
+// 读取存档（自动迁移旧格式）：返回 { version, entries, branches }
+// entries = 当前生效链；branches = 修改输入留下的旧分支；versions 内嵌在 AI 条目上。
+function loadArchive(agentDir) {
+  try {
+    const j = JSON.parse(fs.readFileSync(historyFile(agentDir), 'utf8'));
+    if (j && Array.isArray(j.entries)) return { version: 2, entries: j.entries, branches: Array.isArray(j.branches) ? j.branches : [] };
+  } catch { /* 不存在或损坏 → 尝试迁移旧格式 */ }
+  return migrateLegacy(agentDir);
+}
+
+// 旧 chat.md + variants.json → chat.json。迁移后旧文件保留（备份），不再回写。
+function migrateLegacy(agentDir) {
+  const entries = [];
+  let md = '';
+  try { md = fs.readFileSync(legacyMdFile(agentDir), 'utf8'); } catch { /* 没有旧存档 */ }
+  if (md.trim()) {
+    for (const e of parseHistory(md)) {
+      entries.push({
+        kind: e.who === '用户' ? 'user' : 'ai',
+        ts: e.ts, who: e.who, text: e.text, thought: e.thought || '',
+        versions: [], variant: 0,
+      });
+    }
+    // 旧版重生成分支挂回对应序号的 AI 条目（键 "n" = 第 n 条 AI 回复，1 起数）
+    let variants = {};
+    try { variants = JSON.parse(fs.readFileSync(legacyVariantsFile(agentDir), 'utf8')); } catch { /* 没有 */ }
+    let aiN = 0;
+    for (const e of entries) {
+      if (e.kind !== 'ai') continue;
+      aiN++;
+      const list = variants[String(aiN)];
+      if (Array.isArray(list) && list.length) {
+        e.versions = list.map((v) => ({ t: String(v.t || ''), text: String(v.text || ''), thought: String(v.thought || '') }));
+        const pos = e.versions.findIndex((v) => v.text === e.text);
+        e.variant = pos >= 0 ? pos : (e.versions.push({ t: e.ts, text: e.text, thought: e.thought || '' }) - 1);
+      }
+    }
+  }
+  const archive = { version: 2, entries, branches: [] };
+  if (entries.length || md.trim()) saveArchive(agentDir, archive); // 空对话不落盘，等第一条消息
+  return archive;
+}
+
+function saveArchive(agentDir, archive) {
   try {
     fs.mkdirSync(path.dirname(historyFile(agentDir)), { recursive: true });
-    let block = `\n## [${now()}] ${who}\n\n${escapeEntryText(text)}\n`;
-    // 深度思考的过程以 ```思考 围栏跟在本次回答后面，一并入档
-    if (thought) block += `\n\`\`\`思考\n${thought}\n\`\`\`\n`;
-    fs.appendFileSync(historyFile(agentDir), block, 'utf8');
+    fs.writeFileSync(historyFile(agentDir), JSON.stringify(archive, null, 1), 'utf8');
   } catch (e) {
     console.error('[memory] 存档写入失败（不影响回复）：', e.message);
   }
 }
 
-function readHistory(agentDir) {
+// 当前生效链（发给模型的内容、聊天框渲染都只从这里来）
+function listEntries(agentDir) {
+  return loadArchive(agentDir).entries;
+}
+
+// ① 完整本地存档：追加一条消息。
+// carryVersions：重生成时由 popLastAI 带回来的旧版本列表——接回新条目上，
+// 让同一槽位的历次回答（重生成分支）在 JSON 里延续。
+function appendHistory(agentDir, who, text, thought, carryVersions) {
   try {
-    return fs.readFileSync(historyFile(agentDir), 'utf8').trim();
-  } catch {
-    return '';
+    const archive = loadArchive(agentDir);
+    const entry = {
+      kind: who === '用户' ? 'user' : 'ai',
+      ts: now(), who: String(who || ''), text: String(text || ''), thought: String(thought || ''),
+    };
+    if (entry.kind === 'ai') {
+      entry.versions = [];
+      for (const v of (Array.isArray(carryVersions) ? carryVersions : [])) {
+        if (v && String(v.text || '')) entry.versions.push({ t: String(v.t || ''), text: String(v.text || ''), thought: String(v.thought || '') });
+      }
+      // 当前这条回答也是它自己的一个版本（与已登记文本相同则不重复登记）
+      if (!entry.versions.some((v) => v.text === entry.text)) {
+        entry.versions.push({ t: entry.ts, text: entry.text, thought: entry.thought });
+      }
+      entry.variant = entry.versions.length - 1;
+    }
+    archive.entries.push(entry);
+    saveArchive(agentDir, archive);
+  } catch (e) {
+    console.error('[memory] 存档写入失败（不影响回复）：', e.message);
   }
 }
 
@@ -105,30 +178,57 @@ function writeHistory(agentDir, entries) {
 // lastUserText → 最后一条用户消息文本（重生成要用它当提示），无则空串
 function lastUserText(agentDir) {
   try {
-    const entries = parseHistory(readHistory(agentDir));
+    const entries = listEntries(agentDir);
     for (let i = entries.length - 1; i >= 0; i--) {
-      if (entries[i].who === '用户') return entries[i].text;
+      if (entries[i].kind === 'user') return entries[i].text;
     }
   } catch { /* 读不到就当没有 */ }
   return '';
 }
+// 重生成：当前回答先登记进自己的版本表 → 摘掉末尾 AI 条目并返回（versions 随行，
+// 由调用方经 appendHistory 的 carryVersions 接回下一条回答——版本史跨重生成延续）。
 function popLastAI(agentDir) {
   try {
-    const entries = parseHistory(readHistory(agentDir));
-    while (entries.length && entries[entries.length - 1].who !== '用户') entries.pop();
-    writeHistory(agentDir, entries);
+    const archive = loadArchive(agentDir);
+    const entries = archive.entries;
+    const removed = [];
+    while (entries.length && entries[entries.length - 1].kind === 'ai') removed.push(entries.pop());
+    const entry = removed[0] || null;
+    if (entry) {
+      if (!entry.versions.some((v) => v.text === entry.text)) {
+        entry.versions.push({ t: entry.ts, text: entry.text, thought: entry.thought || '' });
+      }
+      entry.variant = Math.max(0, entry.versions.findIndex((v) => v.text === entry.text));
+    }
+    saveArchive(agentDir, archive);
+    return entry;
   } catch (e) {
     console.error('[memory] 裁剪失败（不影响回复）：', e.message);
+    return null;
   }
 }
+// 修改输入：摘掉最后一条用户消息及其后的 AI 回复，整组存进 branches（修改分支留档；
+// 仅存档——重建记忆只取 entries 当前链，分支内容不进上下文）。
 function popUserAndAfter(agentDir) {
   try {
-    const entries = parseHistory(readHistory(agentDir));
+    const archive = loadArchive(agentDir);
+    const entries = archive.entries;
     let cut = entries.length;
     for (let i = entries.length - 1; i >= 0; i--) {
-      if (entries[i].who === '用户') { cut = i; break; }
+      if (entries[i].kind === 'user') { cut = i; break; }
     }
-    writeHistory(agentDir, entries.slice(0, cut));
+    const group = entries.slice(cut);
+    const user = group.find((e) => e.kind === 'user');
+    if (user) {
+      archive.branches.push({
+        ts: now(), reason: 'edit',
+        user: { ts: user.ts, text: user.text },
+        replies: group.filter((e) => e.kind === 'ai')
+          .map((e) => ({ ts: e.ts, text: e.text, thought: e.thought || '' })),
+      });
+    }
+    archive.entries = entries.slice(0, cut);
+    saveArchive(agentDir, archive);
   } catch (e) {
     console.error('[memory] 裁剪失败（不影响回复）：', e.message);
   }
@@ -171,7 +271,7 @@ async function updateMidSummary(agentDir, meta, modelConf, adapter) {
     const speed = meta?.memory_warden?.speed || 'standard';
     if (!Number.isFinite(SPEED_MID_FACTOR[speed])) return; // 不遗忘：没有中期层
     const recentCount = Math.max(1, Number(meta?.params?.context_recent_count) || 10);
-    const entries = parseHistory(readHistory(agentDir));
+    const entries = listEntries(agentDir);
     const older = entries.slice(0, Math.max(0, entries.length - recentCount));
     const midCount = Math.min(older.length, recentCount * (SPEED_MID_FACTOR[speed] ?? 2));
     const mid = older.slice(-midCount); // 与 rebuildMemory 的中期定义严格一致：older 的末尾 midCount 条
@@ -217,7 +317,7 @@ function rebuildMemory(agentDir, meta) {
   const recentCount = Math.max(1, Number(meta?.params?.context_recent_count) || 10);
   const midFactor = SPEED_MID_FACTOR[speed] ?? SPEED_MID_FACTOR.standard;
 
-  const entries = parseHistory(readHistory(agentDir));
+  const entries = listEntries(agentDir);
   let recent, mid, far;
   if (!Number.isFinite(midFactor)) {
     recent = entries; mid = []; far = []; // 不遗忘：全部完整保留
@@ -279,7 +379,11 @@ function readMemory(agentDir) {
 function clearHistory(agentDir, meta) {
   try {
     fs.mkdirSync(path.dirname(historyFile(agentDir)), { recursive: true });
-    fs.writeFileSync(historyFile(agentDir), '', 'utf8');
+    fs.writeFileSync(historyFile(agentDir), JSON.stringify({ version: 2, entries: [], branches: [] }, null, 1), 'utf8');
+    // 旧格式文件一并清掉，避免下次迁移把已删除的记录又带回来
+    for (const f of [legacyMdFile(agentDir), legacyVariantsFile(agentDir)]) {
+      try { fs.rmSync(f, { force: true }); } catch { /* 忽略 */ }
+    }
   } catch (e) {
     console.error('[memory] 清空存档失败：', e.message);
   }
@@ -287,64 +391,32 @@ function clearHistory(agentDir, meta) {
 }
 
 // ---------- 回复分支（重生成的历史版本） ----------
-// history/variants.json：{ "ai-N": [ {t, text, thought}, ... ] }
-// ai-N = 存档里第 N 条 AI 回复（1 起数）；数组收齐这条回复的全部版本（含当前生效版），
-// 当前生效哪个由 chat.md 的内容精确匹配得出。
-function variantsFile(agentDir) { return path.join(agentDir, 'history', 'variants.json'); }
-function loadVariants(agentDir) {
-  try { return JSON.parse(fs.readFileSync(variantsFile(agentDir), 'utf8')); } catch { return {}; }
-}
-function saveVariants(agentDir, v) {
-  try {
-    fs.mkdirSync(path.join(agentDir, 'history'), { recursive: true });
-    fs.writeFileSync(variantsFile(agentDir), JSON.stringify(v, null, 2), 'utf8');
-  } catch (e) { console.error('[memory] 变体写入失败（不影响回复）：', e.message); }
-}
-// 把某条 AI 回复的当前内容登记进它的版本表（已存在同文本则跳过）
-function syncVariant(agentDir, n, entry) {
-  if (!(n >= 1) || !entry || entry.who === '用户') return;
-  const all = loadVariants(agentDir);
-  const key = String(n);
-  const list = Array.isArray(all[key]) ? all[key] : [];
-  if (!list.some((x) => x.text === entry.text)) list.push({ t: entry.ts, text: entry.text, thought: entry.thought || '' });
-  all[key] = list;
-  saveVariants(agentDir, all);
-}
-// 把第 n 条 AI 回复原地换成指定版本（文本 + 思考一起换）
-function replaceEntryByAIIndex(agentDir, n, v) {
-  const entries = parseHistory(readHistory(agentDir));
+// ---------- 版本切换（重生成的历史分支） ----------
+// 版本直接内嵌在每条 AI 条目的 versions 上；n = 第 n 条 AI 回复（1 起数）。
+// 切换 = 原地用 versions[idx] 替换条目正文与思考，重建记忆后生效。
+function switchVersion(agentDir, n, idx) {
+  const entries = listEntries(agentDir);
   let seen = 0;
   for (const e of entries) {
-    if (e.who === '用户') continue;
+    if (e.kind !== 'ai') continue;
     seen++;
-    if (seen === n) {
-      e.ts = v.t || e.ts;
-      e.text = v.text || '';
-      e.thought = v.thought || '';
-      writeHistory(agentDir, entries);
-      return true;
-    }
+    if (seen !== Number(n)) continue;
+    const list = Array.isArray(e.versions) ? e.versions : [];
+    if (!(idx >= 0 && idx < list.length)) return null;
+    const v = list[idx];
+    e.ts = v.t || e.ts;
+    e.text = String(v.text || '');
+    e.thought = String(v.thought || '');
+    e.variant = idx;
+    saveArchive(agentDir, { version: 2, entries, branches: loadArchive(agentDir).branches });
+    return e;
   }
-  return false;
-}
-// 给前端的历史元数据：{ "n": { count, pos } }，pos 为当前生效版本下标（0 起）
-function variantMeta(agentDir) {
-  const entries = parseHistory(readHistory(agentDir));
-  const aiEntries = entries.filter((e) => e.who !== '用户');
-  const all = loadVariants(agentDir);
-  const out = {};
-  for (const key of Object.keys(all)) {
-    const n = Number(key);
-    if (!(n >= 1 && n <= aiEntries.length)) continue;   // 条目已被编辑/清空：丢弃
-    const list = all[key];
-    if (!Array.isArray(list) || list.length < 2) continue; // 只有一个版本谈不上切换
-    const cur = aiEntries[n - 1];
-    let pos = list.findIndex((x) => x.text === cur.text);
-    if (pos === -1) { list.push({ t: cur.ts, text: cur.text, thought: cur.thought || '' }); pos = list.length - 1; saveVariants(agentDir, all); }
-    out[key] = { count: list.length, pos };
-  }
-  return out;
+  return null;
 }
 
 module.exports = {
-  readBreakpoint, writeBreakpoint, clearBreakpoint, appendHistory, readHistory, parseHistory, writeHistory, lastUserText, popLastAI, popUserAndAfter, rebuildMemory, readMemory, clearHistory, loadVariants, saveVariants, syncVariant, replaceEntryByAIIndex, variantMeta, updateMidSummary, readMidSummary };
+  readBreakpoint, writeBreakpoint, clearBreakpoint,
+  appendHistory, listEntries, parseHistory, lastUserText, popLastAI, popUserAndAfter,
+  rebuildMemory, readMemory, clearHistory, switchVersion, updateMidSummary, readMidSummary,
+  loadArchive, saveArchive,
+};
