@@ -185,10 +185,14 @@ async function handleChat(req, res) {
     memory.popLastAI(dir);
     text = memory.lastUserText(dir);
     if (!text) { sendJSON(res, 400, { error: L('没有可重生成的内容', 'Nothing to regenerate') }); return; }
+    // chat.md 裁了，分层记忆（memory.md）必须跟着重建——否则孟婆开着时，
+    // 刚裁掉的旧回答仍躺在「近期记忆」里发给模型：上一版的回答阴魂不散。
+    memory.rebuildMemory(dir, meta);
   } else if (editing) {
     // 去掉最后一条用户消息及其后的 AI 回复，用编辑后的文本重发
     if (!text) { sendJSON(res, 400, { error: L('消息不能为空', 'Message is empty') }); return; }
     memory.popUserAndAfter(dir);
+    memory.rebuildMemory(dir, meta); // 同重生成：分层记忆同步裁剪
   } else if (!text) {
     sendJSON(res, 400, { error: L('消息不能为空', 'Message is empty') }); return;
   }
