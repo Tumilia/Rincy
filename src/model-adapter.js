@@ -67,13 +67,15 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, sig
   if (typeof overallTimer.unref === 'function') overallTimer.unref();
 
   let res;
+  const endpoint = chatEndpoint(baseUrl) || `${baseUrl}/v1/chat/completions`;
+  const doFetch = (bodyObj) => fetch(endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(bodyObj),
+    signal: ctrl.signal,
+  });
   try {
-    res = await fetch(chatEndpoint(baseUrl) || `${baseUrl}/v1/chat/completions`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-      signal: ctrl.signal,
-    });
+    res = await doFetch(body);
     // 响应头到了：清掉"连不上"判定，只留总上限
     clearTimeout(headersTimer);
   } catch (e) {
@@ -97,7 +99,30 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, sig
   if (!res.ok || !res.body) {
     let detail = '';
     try { detail = (await res.text()).slice(0, 300); } catch { /* 读不到就略过 */ }
-    throw new Error(`模型请求失败（HTTP ${res.status}）${detail ? '：' + detail : ''}`);
+    // 严格校验端点（如 NVIDIA 的 "Validation: Unsupported parameter(s): `enable_thinking`"）
+    // 会点名不认识的参数：只要点名的确实是我们发的，就剥掉立即重发一次——
+    // 同一个 body 原样重试没有意义（服务端校验不会因为多等一秒就改主意）。
+    // 点名的参数不在 body 里（报错与请求体对不上）→ 按普通失败处理。
+    const named = /unsupported parameter/i.test(detail)
+      ? [...detail.matchAll(/`([a-zA-Z_][a-zA-Z0-9_]*)`/g)].map((m) => m[1]).filter((n) => n in body)
+      : [];
+    if (res.status === 400 && named.length) {
+      for (const n of named) delete body[n];
+      try {
+        res = await doFetch(body);
+        if (!res.ok || !res.body) {
+          let d2 = '';
+          try { d2 = (await res.text()).slice(0, 300); } catch { /* 略过 */ }
+          throw new Error(`模型请求失败（HTTP ${res.status}）${d2 ? '：' + d2 : ''}`);
+        }
+      } catch (e) {
+        clearTimeout(overallTimer);
+        if (e instanceof Error && /模型请求失败/.test(e.message)) throw e;
+        throw new Error('连不上模型接口：' + (e?.message || e));
+      }
+    } else {
+      throw new Error(`模型请求失败（HTTP ${res.status}）${detail ? '：' + detail : ''}`);
+    }
   }
 
   // 解析 SSE：data: {...}\n\n。
