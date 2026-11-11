@@ -1,5 +1,7 @@
 # Rincy
 
+**Rincy — True. Mini. Libre.**
+
 [下载](https://github.com/MC2049/Rincy/releases) · [下载 · CodeTrunk](https://repos.codetrunk.eu/mc2049/Rincy/releases) · [下载 · Gitee](https://gitee.com/MC2049/Rincy/releases) · [反馈](https://github.com/MC2049/Rincy/issues) · [讨论](https://github.com/MC2049/Rincy/discussions)
 
 **用你最顺手的方式，创建属于你的智能体。**
