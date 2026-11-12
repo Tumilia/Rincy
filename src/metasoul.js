@@ -244,6 +244,28 @@ function parseWrites(full) {
   return { cleaned: cleaned.replace(/\n{3,}/g, '\n\n').trim(), ops, bad };
 }
 
+// ---------- CSS 清洗（元灵写的 CSS 容易崩：外面兜一道） ----------
+// 元灵生成的 CSS 主题常见毛病：@import 外链（拖慢/隐私）、javascript: 伪协议、
+// 括号不配对（后面的规则全被吞）。写入前统一清洗 + 自愈；浏览器解析不了的垃圾
+// 颜色值另有 style.css 的 @property 注册在运行期兜底。
+function sanitizeCss(css) {
+  let t = String(css || '');
+  const fixes = [];
+  let t2 = t.replace(/@import[^;{]*(;|(?=\n|$))/g, '');
+  if (t2 !== t) { fixes.push('移除 @import'); t = t2; }
+  t2 = t.replace(/javascript\s*:/gi, '');
+  if (t2 !== t) { fixes.push('移除 javascript: URL'); t = t2; }
+  t2 = t.replace(/<\/style/gi, '<\\/style');
+  if (t2 !== t) { fixes.push('转义 </style>'); t = t2; }
+  const open = (t.match(/\{/g) || []).length;
+  const close = (t.match(/\}/g) || []).length;
+  if (open > close && open - close <= 50) {
+    t += '\n' + '}'.repeat(open - close);   // 补齐缺失的收括号（浏览器本会容错，补上更稳）
+    fixes.push('补齐 ' + (open - close) + ' 个收括号');
+  }
+  return { css: t, fixes };
+}
+
 // 应用操作块 → { applied, errors }
 // write：agents/<id>/ 下的任意文件与配置；create：新建智能体（可带完整人设字段）
 function applyOps(ops, config, actor) {
@@ -298,13 +320,14 @@ function applyOps(ops, config, actor) {
         if (!name || name.length > 60 || /[\\/:*?"<>|]|\.\./.test(name)) {
           throw new Error('CSS 主题名不合法：' + w.name);
         }
-        const css = String(w.css || '');
-        if (!css.trim()) throw new Error('CSS 内容为空');
-        if (css.length > 200 * 1024) throw new Error('CSS 过大（上限 200KB）');
+        const raw = String(w.css || '');
+        if (!raw.trim()) throw new Error('CSS 内容为空');
+        if (raw.length > 200 * 1024) throw new Error('CSS 过大（上限 200KB）');
+        const { css, fixes } = sanitizeCss(raw);
         const dir = path.join(config.DATA_DIR, 'themes');
         fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(path.join(dir, name + '.css'), css, 'utf8');
-        applied.push({ op: 'theme_css', name });
+        applied.push(fixes.length ? { op: 'theme_css', name, note: '已自动修正：' + fixes.join('；') } : { op: 'theme_css', name });
         continue;
       }
       // ---- theme_delete：删除自定义颜色集或 CSS 主题 ----
@@ -385,6 +408,7 @@ function fallbackText(applied) {
 }
 
 module.exports = {
+  sanitizeCss,
   METASOUL_ID, METASOUL_NAME, WRITABLE_FILES, isMetasoul,
   ensureMetasoul, buildSnapshot, protocolBlock, parseWrites, applyOps, fallbackText,
 };

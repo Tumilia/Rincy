@@ -1,25 +1,45 @@
 {
   "theme": {
-    "mode": "preset",
-    "preset": "ocean",
-    "accent": ""
+    "set": "rin-warmgray-light",
+    "accent": "",
+    "css_name": "",
+    "custom_sets": []
   },
+  "language": "en-US",
   "models": [
     {
-      "id": "model-cloud",
-      "name": "云端默认",
+      "id": "m1",
+      "name": "t",
       "provider": "cloud",
-      "baseUrl": "https://api.openai.com",
-      "apiKey": "",
-      "model": ""
-    },
-    {
-      "id": "model-local",
-      "name": "本地默认",
-      "provider": "local",
-      "baseUrl": "http://127.0.0.1:11434",
-      "apiKey": "",
-      "model": ""
+      "baseUrl": "https://fake.example/v1",
+      "apiKey": "k",
+      "model": "test-model"
     }
-  ]
+  ],
+  "search": {
+    "active": "se-bing",
+    "engines": [
+      {
+        "id": "se-bing",
+        "name": "必应",
+        "url_template": "https://www.bing.com/search?q=%s",
+        "parser": "bing",
+        "ua": ""
+      },
+      {
+        "id": "se-baidu",
+        "name": "百度",
+        "url_template": "https://www.baidu.com/s?wd=%s",
+        "parser": "baidu",
+        "ua": ""
+      },
+      {
+        "id": "se-ddg",
+        "name": "DuckDuckGo",
+        "url_template": "https://html.duckduckgo.com/html/?q=%s",
+        "parser": "duckduckgo",
+        "ua": ""
+      }
+    ]
+  }
 }

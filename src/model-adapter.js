@@ -83,16 +83,22 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, sig
     clearTimeout(overallTimer);
     if (e?.name === 'TimeoutError' || e?.name === 'AbortError') {
       if (phase === '等待响应') {
-        throw new Error('连不上模型端点：25 秒内没有任何响应字节。'
+        throw new Error(en
+          ? 'Cannot reach the model endpoint: no response bytes within 25s. Inference requests to "' + baseUrl + '" are being blocked (handshake OK, responses dropped). Switch to a CN-reachable endpoint (e.g. open.bigmodel.cn) or set up a proxy.'
+          : '连不上模型端点：25 秒内没有任何响应字节。'
           + '你的网络到「' + baseUrl + '」的推理请求被拦了（握手能通但响应收不到）。'
           + '换一个国内可达的接口（如智谱 open.bigmodel.cn），或给手机配代理。');
       }
       if (phase === '响应超时') {
-        throw new Error('模型 5 分钟都没回话，先放弃了。可以再试一次，或把「回答长度」调小一点。');
+        throw new Error(en
+          ? 'The model said nothing for 5 minutes, giving up. Try again, or lower the "reply length" setting.'
+          : '模型 5 分钟都没回话，先放弃了。可以再试一次，或把「回答长度」调小一点。');
       }
-      throw new Error('连接模型端点失败（' + (baseUrl || '未知地址') + '）。');
+      throw new Error(en
+        ? 'Failed to connect to the model endpoint (' + (baseUrl || 'unknown address') + ').'
+        : '连接模型端点失败（' + (baseUrl || '未知地址') + '）。');
     }
-    throw new Error('连不上模型接口：' + (e?.message || e));
+    throw new Error(en ? 'Cannot reach the model API: ' + (e?.message || e) : '连不上模型接口：' + (e?.message || e));
   }
   // （总上限定时器在读循环的 finally 里清理——此处绝不能再 getReader，会把流锁死）
 
@@ -113,15 +119,15 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, sig
         if (!res.ok || !res.body) {
           let d2 = '';
           try { d2 = (await res.text()).slice(0, 300); } catch { /* 略过 */ }
-          throw new Error(`模型请求失败（HTTP ${res.status}）${d2 ? '：' + d2 : ''}`);
+          throw new Error(en ? `Model request failed (HTTP ${res.status})${d2 ? ': ' + d2 : ''}` : `模型请求失败（HTTP ${res.status}）${d2 ? '：' + d2 : ''}`);
         }
       } catch (e) {
         clearTimeout(overallTimer);
-        if (e instanceof Error && /模型请求失败/.test(e.message)) throw e;
-        throw new Error('连不上模型接口：' + (e?.message || e));
+        if (e instanceof Error && /模型请求失败|Model request failed/.test(e.message)) throw e;
+        throw new Error(en ? 'Cannot reach the model API: ' + (e?.message || e) : '连不上模型接口：' + (e?.message || e));
       }
     } else {
-      throw new Error(`模型请求失败（HTTP ${res.status}）${detail ? '：' + detail : ''}`);
+      throw new Error(en ? `Model request failed (HTTP ${res.status})${detail ? ': ' + detail : ''}` : `模型请求失败（HTTP ${res.status}）${detail ? '：' + detail : ''}`);
     }
   }
 

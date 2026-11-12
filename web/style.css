@@ -1,6 +1,22 @@
 /* style.css — Rincy 三屏布局
    设计语言参考 dsh：颜色/圆角/字号全部 CSS 变量、圆角分级、胶囊按钮、状态小圆点。
    暗色模式入口：变量都定义在 :root，之后在这里覆盖即可（暂不实现）。 */
+/* 主题色变量注册（1.17.1）：syntax='<color>' 让非法值在解析期被拒收——
+   元灵写 CSS 主题时写错颜色值（比如 --dot-err: oops 或漏了 #）不会再把 UI 搞崩，
+   变量自动沿用初始值；老 WebView 不认识 @property 时忽略此块，行为退回旧版。 */
+@property --bg-base { syntax: '<color>'; inherits: true; initial-value: #fff; }
+@property --bg-panel { syntax: '<color>'; inherits: true; initial-value: #f9fafb; }
+@property --label-primary { syntax: '<color>'; inherits: true; initial-value: #0f1115; }
+@property --label-secondary { syntax: '<color>'; inherits: true; initial-value: #61666b; }
+@property --label-tertiary { syntax: '<color>'; inherits: true; initial-value: #81858c; }
+@property --border-light { syntax: '<color>'; inherits: true; initial-value: rgba(0,0,0,.06); }
+@property --border-medium { syntax: '<color>'; inherits: true; initial-value: rgba(0,0,0,.12); }
+@property --accent { syntax: '<color>'; inherits: true; initial-value: #4d6bfe; }
+@property --dot-ok { syntax: '<color>'; inherits: true; initial-value: #30b15c; }
+@property --dot-warn { syntax: '<color>'; inherits: true; initial-value: #e6a700; }
+@property --dot-err { syntax: '<color>'; inherits: true; initial-value: #e5484d; }
+@property --dot-run { syntax: '<color>'; inherits: true; initial-value: #4d6bfe; }
+
 :root {
   /* 颜色 */
   --bg-base: #fff;
@@ -514,8 +530,9 @@ dialog.wide-dialog { max-width: 480px; width: 92%; }
   padding-right: 34px;
 }
 .toast.show { opacity: 1; transform: translateY(0); pointer-events: auto; }
-/* 错误红框：报错一眼能认出来 */
-.toast.err { border-color: var(--dot-err); color: var(--dot-err); background: #fff6f6; }
+/* 错误框：颜色跟随主题错误色（--dot-err），值缺失/非法时兜底回固定红；
+   背景取错误色的半透明（暗色主题不再刺眼），color-mix 不支持时退回 rgba */
+.toast.err { border-color: var(--dot-err, #e5484d); color: var(--dot-err, #e5484d); background: rgba(229,72,77,.12); background: color-mix(in srgb, var(--dot-err, #e5484d) 12%, transparent); }
 /* 右上角 ×：手动关掉提示框 */
 .toast-close {
   position: absolute;
@@ -534,7 +551,7 @@ dialog.wide-dialog { max-width: 480px; width: 92%; }
   user-select: none;
 }
 .toast-close:hover { background: var(--border-light); color: var(--label-primary); }
-.toast.err .toast-close:hover { color: var(--dot-err); }
+.toast.err .toast-close:hover { color: var(--dot-err, #e5484d); }
 
 /* 停止后的状态小字：跟在气泡正文后面，弱化显示 */
 .chat-stopped { display: inline-block; margin-left: 8px; color: var(--label-3, #999); font-size: .85em; }

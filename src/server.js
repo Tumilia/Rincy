@@ -250,7 +250,7 @@ async function handleChat(req, res) {
     if (!modelConf) modelConf = models.find(usable) || null;
   }
   if (!modelConf) {
-    send('error', { message: '这个对话还没选模型。到"设置"里添加并选一个模型，再聊。' });
+    send('error', { message: L('这个对话还没选模型。到"设置"里添加并选一个模型，再聊。', 'This chat has no model yet. Add and pick one in Settings, then chat.') });
     memory.rebuildMemory(dir, meta);
     res.end();
     return;
