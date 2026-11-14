@@ -201,46 +201,152 @@ function protocolBlock() {
     '- 主题操作同理：颜色集/CSS 主题都是整份覆盖；建好的主题在「设置 → 主题」里选择生效。',
     '- 新建后记得在正文里告诉用户新智能体的名字。改动之外，用一句话说明你做了什么。',
     '- id 必须用「管辖范围」里括号中的原样 id。',
+    '- 标签必须严格写 ```metasoul（不要用 ```json，也不要漏掉结尾的 ```）；',
+    '  一个块里只放一个 JSON 对象；要连做多件事就写多个块。',
+    '- 只有真正执行了操作才说"已经创建/已经改好"——操作块没输出就等于什么都没做。',
   ].join('\n');
+}
+
+// ---------- JSON 容错解析 ----------
+// 模型输出的 JSON 常有小毛病：尾逗号、中文引号、单引号、一个块里挤多个对象。
+// 逐个修一遍再试；还不行就按括号配平切片逐个解析——宁可多认几个，别把用户的操作整丢了。
+function repairJson(s) {
+  let t = String(s || '').trim();
+  if (!t) return '';
+  // 弯引号 → 直引号
+  t = t.replace(/[\u201c\u201d\u201e]/g, '"').replace(/[\u2018\u2019]/g, "'");
+  // 整体用单引号风格的（里面没有双引号）→ 换成双引号
+  if (!/"/.test(t) && /'/.test(t)) t = t.replace(/'/g, '"');
+  // 尾逗号
+  t = t.replace(/,\s*([}\]])/g, '$1');
+  return t;
+}
+
+// 从一段文本里切出所有顶层 JSON 值（{...} 或 [...]），按括号配平、跳过字符串里的括号
+function sliceJsonValues(text) {
+  const out = [];
+  const s = String(text || '');
+  let i = 0;
+  while (i < s.length) {
+    const ch = s[i];
+    if (ch !== '{' && ch !== '[') { i++; continue; }
+    const close = ch === '{' ? '}' : ']';
+    let depth = 0, inStr = false, esc = false, end = -1;
+    for (let j = i; j < s.length; j++) {
+      const c = s[j];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (c === '\\') esc = true;
+        else if (c === '"') inStr = false;
+        continue;
+      }
+      if (c === '"') { inStr = true; continue; }
+      if (c === ch) depth++;
+      else if (c === close) { depth--; if (depth === 0) { end = j; break; } }
+    }
+    if (end === -1) { i++; continue; }
+    out.push(s.slice(i, end + 1));
+    i = end + 1;
+  }
+  return out;
+}
+
+// 一个 JSON 对象 → 操作描述；不是操作返回 null
+function opFromObject(j) {
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return null;
+  if (j.op === 'create' && typeof j.name === 'string' && j.name.trim()) {
+    return { op: 'create', fields: j };
+  }
+  // 主题操作：颜色集 / CSS 主题 / 删除（结构校验统一在 applyOps，报错带回给用户）
+  if (j.op === 'theme_colors') return { op: 'theme_colors', fields: j };
+  if (j.op === 'theme_css') return { op: 'theme_css', name: j.name, css: j.css };
+  if (j.op === 'theme_delete') return { op: 'theme_delete', kind: j.kind, id: j.id };
+  const agent = typeof j.agent === 'string' ? j.agent.trim() : '';
+  const file = typeof j.file === 'string' ? j.file.trim() : '';
+  const content = typeof j.content === 'string' ? j.content : '';
+  if (agent && file && (j.op === 'write' || (content && j.op === undefined))) {
+    return { op: 'write', agent, file, content };
+  }
+  return null;
+}
+
+// 代码块内容 → { ops, malformed }（malformed=true 表示压根没解析出 JSON）
+function parseOpsFromBody(body) {
+  const raw = String(body || '').trim();
+  if (!raw) return { ops: [], malformed: false };
+  const fixed = repairJson(raw);
+  let flat = null;
+  // ① 整体就是一个 JSON（对象或数组）→ 直接用
+  try {
+    const parsed = JSON.parse(fixed);
+    flat = Array.isArray(parsed) ? [...parsed] : [parsed];
+  } catch { /* ② 整体不行：按括号切片，逐个解析 */ }
+  if (!flat) {
+    flat = [];
+    for (const piece of sliceJsonValues(fixed)) {
+      try {
+        const p = JSON.parse(piece);
+        if (Array.isArray(p)) flat.push(...p); else flat.push(p);
+      } catch { /* 这片也坏，丢 */ }
+    }
+    if (!flat.length) return { ops: [], malformed: true };
+  }
+  const ops = [];
+  for (const o of flat) {
+    const op = opFromObject(o);
+    if (op) ops.push(op);
+  }
+  return { ops, malformed: false };
+}
+
+// 找出正文里的代码块（含未闭合的兜底）
+function findCodeBlocks(text) {
+  const blocks = [];
+  const re = /```([a-zA-Z0-9_+-]*)[ \t]*\r?\n?([\s\S]*?)```/g;
+  let m;
+  while ((m = re.exec(text))) {
+    blocks.push({
+      lang: (m[1] || '').toLowerCase(), body: m[2],
+      start: m.index, end: m.index + m[0].length, raw: m[0],
+    });
+  }
+  // 未闭合兜底：模型输出 ```metasoul 却忘了收尾——从最后一个闭合块之后找
+  const tailStart = blocks.length ? blocks[blocks.length - 1].end : 0;
+  const m2 = text.slice(tailStart).match(/```(metasoul|json)[ \t]*\r?\n?([\s\S]*)$/i);
+  if (m2) {
+    const start = tailStart + m2.index;
+    blocks.push({
+      lang: m2[1].toLowerCase(), body: m2[2],
+      start, end: text.length, raw: text.slice(start),
+    });
+  }
+  return blocks.sort((a, b) => a.start - b.start);
 }
 
 // 解析回复里的操作块 → { cleaned, ops, bad }
 // 支持两种写法：{"op":"write"/"create",...} 与旧格式 {"agent","file","content"}（等价 op=write）
+// 标签放宽到 ```json（模型爱这么写）；元灵块没解出操作一律记 bad——
+// 宁可报错告诉用户"没做成"，也不让元灵嘴上说做了、实际啥也没发生。
 function parseWrites(full) {
   const text = String(full || '');
   const ops = [];
   let bad = 0;
-  const cleaned = text.replace(/```metasoul\s*\n?([\s\S]*?)```/g, (_m, body) => {
-    try {
-      const j = JSON.parse(body.trim());
-      if (j.op === 'create' && typeof j.name === 'string' && j.name.trim()) {
-        ops.push({ op: 'create', fields: j });
-        return '';
-      }
-      // 主题操作：颜色集 / CSS 主题 / 删除（结构校验统一在 applyOps，报错带回给用户）
-      if (j.op === 'theme_colors') {
-        ops.push({ op: 'theme_colors', fields: j });
-        return '';
-      }
-      if (j.op === 'theme_css') {
-        ops.push({ op: 'theme_css', name: j.name, css: j.css });
-        return '';
-      }
-      if (j.op === 'theme_delete') {
-        ops.push({ op: 'theme_delete', kind: j.kind, id: j.id });
-        return '';
-      }
-      const agent = typeof j.agent === 'string' ? j.agent.trim() : '';
-      const file = typeof j.file === 'string' ? j.file.trim() : '';
-      const content = typeof j.content === 'string' ? j.content : '';
-      if (agent && file && (j.op === 'write' || (content && j.op === undefined))) {
-        ops.push({ op: 'write', agent, file, content });
-        return '';
-      }
-    } catch { /* JSON 坏了 */ }
-    bad++;
-    return '';
-  });
+  let cleaned = '';
+  let pos = 0;
+  for (const b of findCodeBlocks(text)) {
+    cleaned += text.slice(pos, b.start);
+    pos = b.end;
+    const isMeta = b.lang === 'metasoul';
+    const isJson = b.lang === 'json';
+    if (!isMeta && !isJson) { cleaned += b.raw; continue; } // 普通代码块：原样保留
+    const r = parseOpsFromBody(b.body);
+    if (r.ops.length) { ops.push(...r.ops); continue; } // 认出操作 → 块从正文里抹掉
+    if (isMeta) { bad++; continue; } // 元灵协议块没有操作 → 格式错误（报给用户）
+    // json 块：不是操作就当普通内容保留；但看着像操作却解不开 → 记错
+    if (/["']op["']\s*:/.test(b.body)) { bad++; continue; }
+    cleaned += b.raw;
+  }
+  cleaned += text.slice(pos);
   return { cleaned: cleaned.replace(/\n{3,}/g, '\n\n').trim(), ops, bad };
 }
 

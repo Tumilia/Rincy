@@ -184,7 +184,7 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, sig
     if (out) { full += out; onDelta(out); }
     if (th) {
       thought += th;
-      if (onThought && think !== false) onThought(th); // 开关关着：不外发
+      if (onThought) onThought(th); // 无论开关，只要模型输出了思考过程就外发
     }
   };
   try {
@@ -205,7 +205,7 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, sig
           if (delta.content) feedContent(delta.content);
           if (delta.reasoning_content) {
             thought += delta.reasoning_content;
-            if (onThought && think !== false) onThought(delta.reasoning_content); // 开关关着：不外发
+            if (onThought) onThought(delta.reasoning_content); // 无论开关，只要模型输出了思考过程就外发
           }
         } catch { /* 忽略无法解析的行（心跳/注释） */ }
       }
@@ -214,7 +214,7 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, sig
     clearOverall();
     // 收尾：半截标签没等到另一半的尾巴按当前模式归位，绝不让字符凭空消失
     if (thinkCarry) {
-      if (thinkMode) { thought += thinkCarry; if (onThought && think !== false) onThought(thinkCarry); }
+      if (thinkMode) { thought += thinkCarry; if (onThought) onThought(thinkCarry); }
       else { full += thinkCarry; onDelta(thinkCarry); }
       thinkCarry = '';
     }

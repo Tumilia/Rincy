@@ -1,7 +1,7 @@
 /* style.css — Rincy 三屏布局
    设计语言参考 dsh：颜色/圆角/字号全部 CSS 变量、圆角分级、胶囊按钮、状态小圆点。
    暗色模式入口：变量都定义在 :root，之后在这里覆盖即可（暂不实现）。 */
-/* 主题色变量注册（1.17.1）：syntax='<color>' 让非法值在解析期被拒收——
+/* 主题色变量注册（1.17.2）：syntax='<color>' 让非法值在解析期被拒收——
    元灵写 CSS 主题时写错颜色值（比如 --dot-err: oops 或漏了 #）不会再把 UI 搞崩，
    变量自动沿用初始值；老 WebView 不认识 @property 时忽略此块，行为退回旧版。 */
 @property --bg-base { syntax: '<color>'; inherits: true; initial-value: #fff; }

@@ -322,7 +322,12 @@ async function handleChat(req, res) {
         // 而什么都没发生，用户对着设置页一头雾水。把计数并进 errors 一起报给界面。
         if (r.errors.length || parsed.bad) {
           const errors = r.errors.slice();
-          if (parsed.bad) errors.push({ op: '', agent: '', file: '', error: `有 ${parsed.bad} 个操作块格式错误被忽略（JSON 解析失败或结构不认识）` });
+          if (parsed.bad) {
+            const en = (() => { try { return require('./config').readSettings().language === 'en-US'; } catch { return false; } })();
+            errors.push({ op: '', agent: '', file: '', error: en
+              ? `${parsed.bad} operation block(s) could not be parsed and were ignored — the operation was NOT performed. Ask Metasoul to output the metasoul code block again.`
+              : `有 ${parsed.bad} 个操作块没能解析，已忽略——这次操作**没有执行**。可以让元灵重新输出一次 \`\`\`metasoul 代码块。` });
+          }
           send('metasoul', { errors });
         }
         roundFull = parsed.cleaned || metasoul.fallbackText(applied) || roundFull;
