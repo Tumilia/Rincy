@@ -18,7 +18,7 @@ function chatEndpoint(baseUrl) {
 }
 
 // 发起流式聊天。onDelta(text) 逐段回调正式回答；onThought(text) 回调思考过程（reasoning 模型）。返回完整回复文本。
-async function chatStream({ modelConf, messages, params, onDelta, onThought, signal, think = true }) {
+async function chatStream({ modelConf, messages, params, onDelta, onThought, onToolCalls, onToolsDisabled, signal, think = true, tools = null }) {
   const mc = modelConf || {};
   const provider = mc.provider === 'local' ? 'local' : 'cloud';
   const baseUrl = String(mc.baseUrl || '').replace(/\/+$/, '');
@@ -45,6 +45,8 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, sig
     max_tokens: params.maxReplyTokens,
     top_p: params.top_p,
     frequency_penalty: params.frequency_penalty,
+    // 工具调用：给了就带上（标准 OpenAI function calling）。端点不认会被剥掉重发（见下）。
+    ...(tools && tools.length ? { tools, tool_choice: 'auto' } : {}),
   };
 
   const headers = { 'Content-Type': 'application/json' };
@@ -113,7 +115,15 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, sig
       ? [...detail.matchAll(/`([a-zA-Z_][a-zA-Z0-9_]*)`/g)].map((m) => m[1]).filter((n) => n in body)
       : [];
     if (res.status === 400 && named.length) {
+      const droppedTools = 'tools' in body;
       for (const n of named) delete body[n];
+      // 端点不认 tools → 交给上层改用「代码块协议」重跑这一轮（别让整个聊天瘫掉）
+      if (droppedTools) {
+        clearTimeout(overallTimer);
+        const err = new Error('TOOLS_UNSUPPORTED');
+        err.toolsUnsupported = true;
+        throw err;
+      }
       try {
         res = await doFetch(body);
         if (!res.ok || !res.body) {
@@ -144,47 +154,102 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, sig
   let buffer = '';
   let full = '',
     thought = '';
-  // ----  思考标签剥离（流式状态机） ----
+  // ---- 思考标签剥离（流式状态机） ----
   // 有的模型不走 delta.reasoning_content，而是把思考混在 content 里输出
-  // （…；enable_thinking 也压不住）。这里把标签内外的内容分开：
+  // （think 标签那套约定；enable_thinking 也压不住）。这里把标签内外的内容分开：
   // 标签外 → 正式回答（onDelta / full）；标签内 → 思考（onThought / thought）。
-  // 标签可能被流式分片从中间截断，用 thinkCarry 保存疑似半截标签的尾巴。
-  const THINK_OPEN = '<andestat>', THINK_CLOSE = '</andestat>';
-  let thinkMode = false; // false=标签外（正式回答），true=标签内（思考）
+  // 标签名用拼接构造：与 server 端 THINK_GUIDE 教给模型的约定保持一致，
+  // 也避免任何生成/构建管线把字面量标签从源码里吞掉（1.4.2 起的老毛病）。
+  // 「使用还是提到」的判定借鉴 OpenClaw markdown-core 的 reasoning-tag 语义：
+  //   · 回答还没露出过可见文本时，行内开标签=真开（进入思考）；
+  //   · 回答已经开讲后，开标签先看缓冲区剩余里有没有配对的闭标签：
+  //     有 → 当结构化穿插，照常切换；没有 → 模型只是"提到"了约定，抹掉字样不翻转；
+  //   · 闭标签：思考态里第一个就是真闭（与 OpenClaw depth 递减一致）；
+  //     思考态外的闭标签一律当提到，抹掉、不翻转；
+  //   · 流结束还停在思考态（模型被截断）→ 内容归思考区，不冒充正文。
+  const THINK_OPEN = '<' + 'think' + '>', THINK_CLOSE = '<' + '/think' + '>';
+  let thinkMode = false;    // false=标签外（正式回答），true=标签内（思考）
+  let visibleEver = false;  // 正式回答是否已经露出过非空白文本
   let thinkCarry = '';
-  // buf 尾部最长有多少字符是 tag 的前缀（用于跨分片识别半截标签）
-  const partialTail = (buf, tag) => {
-    for (let n = Math.min(tag.length - 1, buf.length); n > 0; n--) {
-      if (buf.endsWith(tag.slice(0, n))) return n;
+  // buf 尾部最长有多少字符是某个标签的前缀（用于跨分片识别半截标签）
+  const partialTail = (buf) => {
+    let best = 0;
+    for (const tag of [THINK_OPEN, THINK_CLOSE]) {
+      for (let n = Math.min(tag.length - 1, buf.length); n > best; n--) {
+        if (buf.endsWith(tag.slice(0, n))) { best = n; break; }
+      }
     }
-    return 0;
+    return best;
   };
   const feedContent = (text) => {
     let buf = thinkCarry + text;
     thinkCarry = '';
     let out = '', th = '';
+    const emit = (chunk) => {
+      if (!chunk) return;
+      if (thinkMode) th += chunk;
+      else {
+        out += chunk;
+        if (/\S/.test(chunk)) visibleEver = true; // 回答开讲了：此后的开标签按「提到」审
+      }
+    };
     while (buf) {
-      const tag = thinkMode ? THINK_CLOSE : THINK_OPEN;
-      const i = buf.indexOf(tag);
+      const io = buf.indexOf(THINK_OPEN);
+      const ic = buf.indexOf(THINK_CLOSE);
+      let i = -1, tag = null;
+      if (io !== -1 && (ic === -1 || io < ic)) { i = io; tag = THINK_OPEN; }
+      else if (ic !== -1) { i = ic; tag = THINK_CLOSE; }
       if (i === -1) {
-        const keep = partialTail(buf, tag);
+        const keep = partialTail(buf);
         if (keep > 0) {
-          if (thinkMode) th += buf.slice(0, buf.length - keep); else out += buf.slice(0, buf.length - keep);
+          emit(buf.slice(0, buf.length - keep));
           thinkCarry = buf.slice(buf.length - keep);
         } else {
-          if (thinkMode) th += buf; else out += buf;
+          emit(buf);
         }
         buf = '';
       } else {
-        if (thinkMode) th += buf.slice(0, i); else out += buf.slice(0, i);
-        buf = buf.slice(i + tag.length);
-        thinkMode = !thinkMode;
+        const before = buf.slice(0, i);
+        const rest = buf.slice(i + tag.length);
+        // 回答是否已经开讲：此前发出去过正文，或标签前这段（即将发出）不是纯空白
+        const started = visibleEver || /\S/.test(before);
+        let real = false;
+        if (tag === THINK_CLOSE) {
+          real = thinkMode; // 思考态里第一个闭标签=真闭；思考态外=提到
+        } else if (thinkMode) {
+          real = false;     // 思考里再写开标签=提到
+        } else if (!started) {
+          real = true;      // 回答还没开讲：这就是模型开始思考
+        } else {
+          // 回答开讲后的开标签：缓冲区剩余里有配对闭标签才当结构化穿插；
+          // 没有就当「提到」——正文永不因它吞字（闭标签跨片时降级为可见，可接受）
+          real = rest.includes(THINK_CLOSE);
+        }
+        emit(before);
+        buf = rest;         // 标签字符本身绝不进输出（提到也抹掉）
+        if (real) thinkMode = !thinkMode;
       }
     }
     if (out) { full += out; onDelta(out); }
     if (th) {
       thought += th;
       if (onThought) onThought(th); // 无论开关，只要模型输出了思考过程就外发
+    }
+  };
+  // ---- 工具调用累积 ----
+  // OpenAI 兼容的流式 tool_calls：function.arguments 是分片到达的 JSON 字符串，
+  // 按 index 拼起来才是完整参数；function.name 通常一片到齐（拼接也安全）。
+  const toolAcc = new Map(); // index → { id, name, args }
+  let toolFired = false;
+  const fireToolCalls = () => {
+    if (toolFired) return;
+    const calls = [...toolAcc.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([, v]) => ({ id: v.id, name: v.name, arguments: v.args }));
+    if (!calls.length) return;
+    toolFired = true;
+    if (typeof onToolCalls === 'function') {
+      try { onToolCalls(calls); } catch { /* 回调失败不吞掉主流程 */ }
     }
   };
   try {
@@ -207,6 +272,20 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, sig
             thought += delta.reasoning_content;
             if (onThought) onThought(delta.reasoning_content); // 无论开关，只要模型输出了思考过程就外发
           }
+          if (Array.isArray(delta.tool_calls)) {
+            for (const tc of delta.tool_calls) {
+              const idx = Number.isInteger(tc?.index) ? tc.index : 0;
+              let acc = toolAcc.get(idx);
+              if (!acc) { acc = { id: '', name: '', args: '' }; toolAcc.set(idx, acc); }
+              if (tc?.id) acc.id = String(tc.id);
+              if (tc?.function) {
+                if (tc.function.name) acc.name += String(tc.function.name);
+                if (tc.function.arguments) acc.args += String(tc.function.arguments);
+              }
+            }
+          }
+          // 端点说完了这轮是工具调用 → 参数已经齐了，立刻把动作推给上层，别等流收尾
+          if (json.choices?.[0]?.finish_reason === 'tool_calls') fireToolCalls();
         } catch { /* 忽略无法解析的行（心跳/注释） */ }
       }
     }
@@ -218,9 +297,12 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, sig
       else { full += thinkCarry; onDelta(thinkCarry); }
       thinkCarry = '';
     }
+    // 流正常收尾但没有 finish_reason='tool_calls'（有些端点不发）→ 这里兜底触发
+    fireToolCalls();
   }
   // 思考吐了一堆但正式回答为空 → 很可能是"回答长度"太小被思考吃光
-  if (!full && thought) {
+  // （模型只是在调工具、还没正式作答时不算——那一轮由上层接着跑）
+  if (!full && thought && !toolFired) {
     throw new Error('这次没生成正式回答（模型把思考用足了额度）。试试在右边把「回答长度」调大一点。');
   }
   return full;

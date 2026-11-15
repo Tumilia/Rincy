@@ -15,6 +15,7 @@ const i18n = require('./i18n');
 const metasoul = require('./metasoul');
 const backup = require('./backup');
 const websearch = require('./websearch');
+const tools = require('./tools');
 
 const PORT = Number(process.env.RINCY_PORT || 3000);
 const WEB_DIR = path.join(__dirname, '..', 'web');
@@ -123,7 +124,8 @@ const PAST_SUFFIX = '\n</此前>';
 const THINK_GUIDE =
       '\n\n【输出格式】如果你需要内部思考、推演或斟酌措辞，把这些内容放在 ' +
       '<' + 'think' + '> 标签内（它们会被隐藏，不出现在正文里）；标签外才是给用户看的正式回答。' +
-      '不要在标签外复述你的思考过程，也不要向用户提到这个约定本身。';
+      '不要在标签外复述你的思考过程，也不要向用户提到这个约定本身；' +
+      '思考或回答里都不要写出这个标签符号本身（需要指代时就说「思考标签」）。';
 
 function buildMessages(meta, text) {
   const dir = config.agentDir(meta.id);
@@ -262,6 +264,11 @@ async function handleChat(req, res) {
   const webOn = !!(meta.websearch && meta.websearch.enabled === true);
   const searchEngine = webOn ? websearch.activeEngine(config.readSettings()) : null;
   const MAX_SEARCH_ROUNDS = 2; // 一次回答最多搜两轮，防失控
+  const MAX_TOOL_ROUNDS = 5;   // 一次回答最多跑 5 轮工具，防模型反复调用打转
+  // 可用工具：元灵管智能体/主题；联网搜索对所有智能体开放（开了联网开关才有）
+  const activeTools = [];
+  if (isSoul) activeTools.push(...tools.manageTools());
+  if (searchEngine) activeTools.push(...tools.searchTools());
 
   // SSE 心跳：每 15 秒发一行注释，防 WebView/代理把安静的长连接掐掉
   //（前端只解析 data: 开头的行，注释行天然无害）
@@ -286,31 +293,59 @@ async function handleChat(req, res) {
   const extraMsgs = []; // 搜索轮的回填消息（assistant 原文 + user 搜索结果），逐轮累积
   // 联网过程记录：既推给前端思考区，也累积进思考围栏（chat.md 存档）
   const note = (s) => { thoughtText += s; send('thought', { text: s }); };
+  // 动作行：工具调用在思考区里显示成一行行可读动作，不暴露原始 JSON
+  const action = (text) => {
+    if (!text) return;
+    thoughtText += '\n· ' + text + '\n'; // 存档里也留着（看得到当时做了什么）
+    send('action', { text });
+  };
   try {
+    // 端点不支持 tools 时降级：这一轮改回「代码块协议」，重跑一次
+    let useBlockProtocol = false;
+    let toolRounds = 0;
     while (true) {
       const roundMessages = messages.slice();
-      if (searchEngine) {
-        roundMessages[0] = { ...roundMessages[0], content: roundMessages[0].content + '\n\n' + websearch.protocolBlock() };
+      // 有工具就用工具；没有工具（或端点不认 tools 降级了）才追加代码块协议
+      const roundTools = useBlockProtocol ? [] : activeTools;
+      if (useBlockProtocol) {
+        if (searchEngine) {
+          roundMessages[0] = { ...roundMessages[0], content: roundMessages[0].content + '\n\n' + websearch.protocolBlock() };
+        }
+        if (isSoul) {
+          roundMessages[0] = { ...roundMessages[0], content: roundMessages[0].content + '\n\n' + metasoul.protocolBlock() };
+        }
       }
       roundMessages.push(...extraMsgs);
 
       let roundFull = '';
       let lastBpFlush = 0;
       roundBuf = '';
-      roundFull = await chatResilient({
-        modelConf,
-        messages: roundMessages,
-        params,
-        think: thinkOn,
-        signal: upstreamAbort.signal,
-        onDelta: (d) => {
-          roundBuf += d;
-          send('delta', { text: d });
-          const n = Date.now();
-          if (n - lastBpFlush > 1200) { lastBpFlush = n; flushBp('streaming'); }
-        },
-        onThought: (t) => { thoughtText += t; send('thought', { text: t }); },
-      }, note);
+      const roundToolCalls = [];
+      try {
+        roundFull = await chatResilient({
+          modelConf,
+          messages: roundMessages,
+          params,
+          think: thinkOn,
+          tools: roundTools,
+          signal: upstreamAbort.signal,
+          onDelta: (d) => {
+            roundBuf += d;
+            send('delta', { text: d });
+            const n = Date.now();
+            if (n - lastBpFlush > 1200) { lastBpFlush = n; flushBp('streaming'); }
+          },
+          onThought: (t) => { thoughtText += t; send('thought', { text: t }); },
+          onToolCalls: (calls) => { for (const c of calls) roundToolCalls.push(c); },
+        }, note);
+      } catch (e) {
+        // 端点不认 tools（400）→ 换成代码块协议重跑这一轮，绝不因此整个聊天失败
+        if (e && e.toolsUnsupported && !useBlockProtocol) {
+          useBlockProtocol = true;
+          continue;
+        }
+        throw e;
+      }
 
       // 元灵：回复里的 ```metasoul 写回块在此落盘；用户只看到块外的正文（每轮都处理）
       applied = [];
@@ -334,9 +369,99 @@ async function handleChat(req, res) {
         if (applied.length) send('metasoul', { applied });
       }
 
+      // ---- 工具调用：模型调函数 → 服务端执行 → 结果回填 → 模型继续 ----
+      // 动作行在执行前就推给用户（"搜索：xxx"），不是等跑完才亮出来。
+      if (roundToolCalls.length && toolRounds < MAX_TOOL_ROUNDS) {
+        toolRounds++;
+        const results = [];
+        for (const tc of roundToolCalls) {
+          let args = {};
+          try { args = JSON.parse(String(tc.arguments || '{}')); } catch { args = {}; }
+          const toolName = String(tc.name || '');
+          // 元灵的管理类操作
+          if (isSoul && tools.MANAGE_TOOLS.has(toolName)) {
+            action(tools.actionText(toolName, args, isEn()));
+            const op = tools.manageOpFromTool(toolName, args);
+            if (!op) {
+              results.push({ id: tc.id, text: L('参数不合法，没执行。', 'Invalid arguments; nothing was done.') });
+              continue;
+            }
+            const r = metasoul.applyOps([op], config, meta.name);
+            if (r.applied.length) {
+              applied.push(...r.applied);
+              send('metasoul', { applied: r.applied });
+            }
+            if (r.errors.length) {
+              send('metasoul', { errors: r.errors });
+              results.push({ id: tc.id, text: L('失败：', 'Failed: ') + r.errors.map((x) => x.error).join('；') });
+            } else {
+              results.push({ id: tc.id, text: L('已完成。', 'Done.') });
+            }
+            continue;
+          }
+          // 联网搜索
+          if (toolName === 'web_search' && searchEngine) {
+            const q = String(args.query || '').trim();
+            if (!q) { results.push({ id: tc.id, text: L('缺少 query。', 'Missing query.') }); continue; }
+            const page = Math.min(9, Math.max(1, parseInt(args.page || 1, 10) || 1));
+            action(tools.actionText(toolName, { query: q }, isEn()));
+            try {
+              const rs = await websearch.search(q, searchEngine, { signal: upstreamAbort.signal, page });
+              action(L('搜索结果：' + rs.length + ' 条', 'Search results: ' + rs.length));
+              results.push({ id: tc.id, text: websearch.formatResults(q, rs, page) });
+            } catch (e) {
+              action(L('搜索失败', 'Search failed'));
+              results.push({ id: tc.id, text: L('搜索失败：', 'Search failed: ') + e.message });
+            }
+            continue;
+          }
+          // 打开网页
+          if (toolName === 'open_page' && webOn) {
+            const u = String(args.url || '').trim();
+            if (!u) { results.push({ id: tc.id, text: L('缺少 url。', 'Missing url.') }); continue; }
+            action(tools.actionText(toolName, { url: u }, isEn()));
+            try {
+              const pageInfo = await websearch.openUrl(u, { signal: upstreamAbort.signal });
+              action(L('已读取 ' + pageInfo.text.length + ' 字', 'Read ' + pageInfo.text.length + ' chars'));
+              results.push({ id: tc.id, text: websearch.formatPage(pageInfo) });
+            } catch (e) {
+              action(L('打开失败', 'Open failed'));
+              results.push({ id: tc.id, text: L('打开失败：', 'Open failed: ') + e.message });
+            }
+            continue;
+          }
+          results.push({ id: tc.id, text: L('不支持的调用。', 'Unsupported call.') });
+        }
+        // 标准回填：assistant 带 tool_calls，后面跟 tool 结果 —— 模型据此继续说人话
+        extraMsgs.push({
+          role: 'assistant',
+          content: roundFull || '',
+          tool_calls: roundToolCalls.map((c) => ({
+            id: c.id || ('call_' + Math.random().toString(36).slice(2)),
+            type: 'function',
+            function: { name: c.name, arguments: c.arguments || '{}' },
+          })),
+        });
+        // 回填不用 role:'tool'（不少端点不认，会导致模型卡住不说话）：
+        // assistant 消息保留标准 tool_calls 结构，结果用 user 消息人话回填，兼容性最好。
+        for (const r of results) {
+          const call = roundToolCalls.find((c) => c.id === r.id);
+          let head = 'tool';
+          if (call) {
+            let callArgs = {};
+            try { callArgs = JSON.parse(String(call.arguments || '{}')); } catch { /* 参数坏了就当空 */ }
+            head = tools.actionText(String(call.name || ''), callArgs, isEn());
+          }
+          extraMsgs.push({ role: 'user', content: L('【工具结果】', '[Tool result] ') + head + ' → ' + r.text });
+        }
+        prevRoundsFull += roundFull;
+        continue; // 带着工具结果再生成一轮
+      }
+
       // 联网：模型输出 ```search 块（查引擎）或 ```open 块（抓网页）→ 执行 → 结果回填 → 再生成一轮
-      const wantsSearch = searchEngine ? websearch.extractQueries(roundFull) : [];
-      const wantsOpen = webOn ? websearch.extractUrls(roundFull) : [];
+      // （代码块协议 = tools 不可用时的兜底老路）
+      const wantsSearch = searchEngine && useBlockProtocol ? websearch.extractQueries(roundFull) : [];
+      const wantsOpen = webOn && useBlockProtocol ? websearch.extractUrls(roundFull) : [];
       if ((wantsSearch.length || wantsOpen.length) && extraMsgs.length / 2 < MAX_SEARCH_ROUNDS) {
         const found = [], fails = [];
         for (const w of wantsSearch) {
@@ -373,7 +498,7 @@ async function handleChat(req, res) {
       }
 
       // 收尾轮：剥掉可能残留的 search 块，只留正文
-      full = searchEngine ? websearch.stripBlocks(roundFull) : roundFull;
+      full = (searchEngine && useBlockProtocol) ? websearch.stripBlocks(roundFull) : roundFull;
       break;
     }
     // ② 回复完成后：AI 回复（连同思考过程）进完整存档，并登记进版本表
@@ -432,6 +557,7 @@ async function chatResilient(opts, note) {
       } catch (e) {
         lastErr = e;
         if (opts.signal && opts.signal.aborted) throw e; // 用户点了停止：立即退出
+        if (e && e.toolsUnsupported) throw e;            // 端点不认工具：上层换协议重来，别换模型
         if (!isTransientModelErr(e)) throw e;            // 没救的错：直接抛
         if (attempt < 3) {
           const wait = attempt * 1000 + 500;
