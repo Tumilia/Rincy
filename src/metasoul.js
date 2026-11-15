@@ -86,34 +86,43 @@ function ensureMetasoul(AGENTS_DIR, config) {
   return fixed;
 }
 
-function clip(s, n) {
+function clip(s, n, en) {
   const t = String(s || '');
-  return t.length > n ? t.slice(0, n) + `\n…（已截断，全文共 ${t.length} 字符，可用写回块读取前先让用户确认）` : t;
+  if (t.length <= n) return t;
+  return en
+    ? t.slice(0, n) + `\n…(truncated; ${t.length} chars total; ask the user before reading the full text via a write-block)`
+    : t.slice(0, n) + `\n…（已截断，全文共 ${t.length} 字符，可用写回块读取前先让用户确认）`;
 }
+// 快照/协议的脚手架文案跟随界面语言（en=true 英文）——这些字会进 system prompt，
+// 英文界面却收到中文协议，模型就会用中文思考和作答。
+const S = (en, zh, enS) => (en ? enS : zh);
 
 // 读：为元灵组装所有其它智能体的内容快照（拼进 system prompt）
 // 预算制：总预算 40KB，超出的智能体只进名单（id + 名字 + 简介），
 // 保证 prompt 不会因为智能体太多被撑爆。
-function buildSnapshot(config) {
+function buildSnapshot(config, en) {
   const agents = config.listAgents().filter((a) => a.id !== METASOUL_ID);
   if (!agents.length) {
-    const th = themeBlock(config);
-    return '## 管辖范围\n\n（还没有其它智能体。用户创建后，你就能看到并管理它们。）'
+    const th = themeBlock(config, en);
+    return S(en, '## 管辖范围\n\n（还没有其它智能体。用户创建后，你就能看到并管理它们。）',
+      '## Roster\n\n(No other agents yet. Once the user creates some, you will see and manage them here.)')
       + (th ? '\n\n' + th.replace(/^---\n/, '') : '');
   }
   const BUDGET = 40000;
-  const parts = [`## 管辖范围（共 ${agents.length} 个智能体，内容已注入）`, ''];
+  const parts = [S(en, `## 管辖范围（共 ${agents.length} 个智能体，内容已注入）`,
+    `## Roster (${agents.length} agents, content injected)`), ''];
   let used = 0;
   const skipped = [];
   for (const a of agents) {
-    const header = `---\n### 智能体「${a.name}」（id: ${a.id}）`;
+    const header = S(en, `---\n### 智能体「${a.name}」（id: ${a.id}）`,
+      `---\n### Agent "${a.name}" (id: ${a.id})`);
     if (used > BUDGET) { skipped.push(`- ${a.name}（id: ${a.id}）${a.description ? '：' + a.description : ''}`); continue; }
     const dir = config.agentDir(a.id);
-    const read = (f, n) => { try { return clip(fs.readFileSync(path.join(dir, f), 'utf8'), n); } catch { return '（空）'; } };
+    const read = (f, n) => { try { return clip(fs.readFileSync(path.join(dir, f), 'utf8'), n, en); } catch { return S(en, '（空）', '(empty)'); } };
     const block = [
-      header + (a.description ? `\n简介：${a.description}` : ''),
-      a.taboo ? `禁忌：${String(a.taboo).replace(/\n/g, '；')}` : '',
-      (function () { let fl = []; try { fl = fs.readdirSync(config.agentDir(a.id)).filter((x) => x !== 'history'); } catch (e) { } return fl.length ? `文件：${fl.join('、')}` : ''; })(),
+      header + (a.description ? `\n${S(en, '简介：', 'Intro: ')}${a.description}` : ''),
+      a.taboo ? `${S(en, '禁忌：', 'Taboos: ')}${String(a.taboo).replace(/\n/g, '；')}` : '',
+      (function () { let fl = []; try { fl = fs.readdirSync(config.agentDir(a.id)).filter((x) => x !== 'history'); } catch (e) { } return fl.length ? `${S(en, '文件：', 'Files: ')}${fl.join(en ? ', ' : '、')}` : ''; })(),
       '**SOUL.md**\n```\n' + read('SOUL.md', 2000) + '\n```',
       '**AGENTS.md**\n```\n' + read('AGENTS.md', 2000) + '\n```',
     ].filter(Boolean).join('\n') + '\n';
@@ -121,19 +130,20 @@ function buildSnapshot(config) {
     parts.push(block);
   }
   if (skipped.length) {
-    parts.push(`---\n### 其余 ${skipped.length} 个智能体（内容因篇幅未展开，只有名单）\n` + skipped.join('\n'));
+    parts.push(S(en, `---\n### 其余 ${skipped.length} 个智能体（内容因篇幅未展开，只有名单）\n`,
+      `---\n### ${skipped.length} more agents (not expanded for length; names only)\n`) + skipped.join('\n'));
   }
   return parts.join('\n') + (function () {
-    const th = themeBlock(config);
+    const th = themeBlock(config, en);
     return th ? '\n' + th : '';
   })();
 }
 
 // 主题现状（拼进快照，让元灵知道已有哪些主题、修改时用原样 id/名字）
-function themeBlock(config) {
+function themeBlock(config, en) {
   try {
     const s = config.readSettings();
-    const sets = (s.theme.custom_sets || []).map((c) => `${c.id}（${c.name}）`);
+    const sets = (s.theme.custom_sets || []).map((c) => en ? `${c.id} (${c.name})` : `${c.id}（${c.name}）`);
     let custom = [];
     try {
       custom = fs.readdirSync(path.join(config.DATA_DIR, 'themes'))
@@ -145,16 +155,69 @@ function themeBlock(config) {
         .filter((f) => f.endsWith('.css')).map((f) => f.slice(0, -4));
     } catch { /* 内置目录异常时忽略 */ }
     if (!sets.length && !custom.length && !builtin.length) return '';
-    const lines = ['---\n### 主题现状', ''];
-    if (builtin.length) lines.push(`内置 CSS 主题（不可删）：${builtin.join('、')}`);
-    if (custom.length) lines.push(`自定义 CSS 主题：${custom.join('、')}`);
-    if (sets.length) lines.push(`自定义颜色集：${sets.join('、')}`);
+    const sep = en ? ', ' : '、';
+    const lines = [S(en, '---\n### 主题现状', '---\n### Theme status'), ''];
+    if (builtin.length) lines.push(S(en, `内置 CSS 主题（不可删）：`, 'Built-in CSS themes (not deletable): ') + builtin.join(sep));
+    if (custom.length) lines.push(S(en, `自定义 CSS 主题：`, 'Custom CSS themes: ') + custom.join(sep));
+    if (sets.length) lines.push(S(en, `自定义颜色集：`, 'Custom color sets: ') + sets.join(sep));
     return lines.join('\n') + '\n';
   } catch { return ''; }
 }
 
 // 操作协议说明（拼进 system prompt）
-function protocolBlock() {
+function protocolBlock(en) {
+  if (en) {
+    return [
+      '## Operation protocol (the only way you manage other agents)',
+      '',
+      'The "Roster" above holds each agent\'s current content and file list. When the user asks you to modify or create agents,',
+      'output code blocks like the ones below in your reply (any number); the system runs them for you and the user never sees the blocks themselves.',
+      '',
+      'Modify any file or config under an agent\'s directory (file is a relative path, subdirs allowed;',
+      'SOUL.md / AGENTS.md / IDENTITY.md / memory.md / agent.json (params) etc. all work):',
+      '',
+      '```metasoul',
+      '{"op":"write","agent":"<agent id>","file":"SOUL.md","content":"complete new file content"}',
+      '```',
+      '',
+      'Create a new agent (full persona recommended; it stays editable in the UI afterwards):',
+      '',
+      '```metasoul',
+      '{"op":"create","name":"Name","description":"one-line intro","soul_profile":"long detailed persona","speech_style":"speech traits","address_user":"how to address the user","catchphrases":["catchphrase 1"],"taboo":"taboos","extra_requirements":"extra requirements"}',
+      '```',
+      '',
+      'Create or update a custom color set (all 8 core keys required; dot colors optional; same id overwrites;',
+      'id: lowercase letters/digits/hyphens, do not clash with built-in palettes):',
+      '',
+      '```metasoul',
+      '{"op":"theme_colors","id":"dusk-gold","name":"Dusk Gold","vars":{"--bg-base":"#101418","--bg-panel":"#1a2027","--label-primary":"#e8e2d6","--label-secondary":"#a89f8f","--label-tertiary":"#7d7568","--border-light":"rgba(255,255,255,.07)","--border-medium":"rgba(255,255,255,.16)","--accent":"#d4a24e","--dot-ok":"#7fae8f"}}',
+      '```',
+      '',
+      'Create or update a CSS theme (css is the complete CSS file content; same name overwrites; for external fonts declare',
+      '@rincy-resource at the top of the CSS and the system will guide the user to download it):',
+      '',
+      '```metasoul',
+      '{"op":"theme_css","name":"Dusk","css":"/* complete CSS */"}',
+      '```',
+      '',
+      'Delete a theme (kind=colors for color sets, kind=css for CSS themes; built-in CSS themes live outside the custom dir and cannot be deleted):',
+      '',
+      '```metasoul',
+      '{"op":"theme_delete","kind":"css","id":"Dusk"}',
+      '```',
+      '',
+      'Rules:',
+      '- All create fields except name are optional; soul_profile carries the complete persona (background, personality, speech habits).',
+      '- write content must be the complete new file content (not a diff); encode newlines in JSON as \\n.',
+      '- When editing agent.json (temperature etc.) keep the JSON valid and never touch id or builtin.',
+      '- Same for themes: color sets / CSS themes are replaced wholesale; finished themes are selected under "Settings → Theme".',
+      '- After creating, tell the user the new agent\'s name in your reply. Beyond the changes, explain in one sentence what you did.',
+      '- id must be copied verbatim from the parentheses in the "Roster".',
+      '- The tag must be exactly ```metasoul (never ```json, never a missing closing ```);',
+      '  one JSON object per block; use multiple blocks for multiple actions.',
+      '- Only claim "created/updated" when an operation actually ran — no block output means nothing happened.',
+    ].join('\n');
+  }
   return [
     '## 操作协议（你管理其它智能体的唯一方式）',
     '',
@@ -374,7 +437,7 @@ function sanitizeCss(css) {
 
 // 应用操作块 → { applied, errors }
 // write：agents/<id>/ 下的任意文件与配置；create：新建智能体（可带完整人设字段）
-function applyOps(ops, config, actor) {
+function applyOps(ops, config, actor, en) {
   const applied = [];
   const errors = [];
   for (const w of ops || []) {
@@ -396,14 +459,14 @@ function applyOps(ops, config, actor) {
         const t = w.fields || {};
         const id = String(t.id || '').trim().toLowerCase();
         if (!/^[a-z0-9][a-z0-9-]{1,23}$/.test(id)) {
-          throw new Error('颜色集 id 不合法（小写字母/数字/连字符，2-24 位）：' + t.id);
+          throw new Error(S(en, '颜色集 id 不合法（小写字母/数字/连字符，2-24 位）：' + t.id, 'Invalid color set id (lowercase letters/digits/hyphens, 2-24 chars): ' + t.id));
         }
         const name = String(t.name || '').trim().slice(0, 24) || id;
         const vars = {};
         for (const k of THEME_COLOR_KEYS) {
           const v = String((t.vars || {})[k] || '').trim();
-          if (!v) throw new Error('缺少必需颜色 ' + k + '（8 个核心键都必须给出）');
-          if (!THEME_COLOR_RE.test(v)) throw new Error('颜色值不合法 ' + k + ': ' + v);
+          if (!v) throw new Error(S(en, '缺少必需颜色 ' + k + '（8 个核心键都必须给出）', 'Missing required color ' + k + ' (all 8 core keys are required)'));
+          if (!THEME_COLOR_RE.test(v)) throw new Error(S(en, '颜色值不合法 ' + k + ': ' + v, 'Invalid color value ' + k + ': ' + v));
           vars[k] = v;
         }
         for (const k of THEME_DOT_KEYS) {
@@ -424,57 +487,57 @@ function applyOps(ops, config, actor) {
       if (w.op === 'theme_css') {
         const name = String(w.name || '').trim().replace(/\.css$/i, '');
         if (!name || name.length > 60 || /[\\/:*?"<>|]|\.\./.test(name)) {
-          throw new Error('CSS 主题名不合法：' + w.name);
+          throw new Error(S(en, 'CSS 主题名不合法：' + w.name, 'Invalid CSS theme name: ' + w.name));
         }
         const raw = String(w.css || '');
-        if (!raw.trim()) throw new Error('CSS 内容为空');
-        if (raw.length > 200 * 1024) throw new Error('CSS 过大（上限 200KB）');
+        if (!raw.trim()) throw new Error(S(en, 'CSS 内容为空', 'CSS content is empty'));
+        if (raw.length > 200 * 1024) throw new Error(S(en, 'CSS 过大（上限 200KB）', 'CSS too large (limit 200KB)'));
         const { css, fixes } = sanitizeCss(raw);
         const dir = path.join(config.DATA_DIR, 'themes');
         fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(path.join(dir, name + '.css'), css, 'utf8');
-        applied.push(fixes.length ? { op: 'theme_css', name, note: '已自动修正：' + fixes.join('；') } : { op: 'theme_css', name });
+        applied.push(fixes.length ? { op: 'theme_css', name, note: S(en, '已自动修正：' + fixes.join('；'), 'Auto-fixed: ' + fixes.join('; ')) } : { op: 'theme_css', name });
         continue;
       }
       // ---- theme_delete：删除自定义颜色集或 CSS 主题 ----
       if (w.op === 'theme_delete') {
         const kind = String(w.kind || '').trim();
         const id = String(w.id || '').trim().replace(/\.css$/i, '');
-        if (!id) throw new Error('theme_delete 缺少 id');
+        if (!id) throw new Error(S(en, 'theme_delete 缺少 id', 'theme_delete is missing id'));
         if (kind === 'colors') {
           const s = config.readSettings();
           config.writeSettings({ theme: { custom_sets: (s.theme.custom_sets || []).filter((c) => c.id !== id) } });
           applied.push({ op: 'theme_delete', kind: 'colors', id });
         } else if (kind === 'css') {
-          if (id.length > 60 || /[\\/:*?"<>|]|\.\./.test(id)) throw new Error('主题名不合法：' + id);
+          if (id.length > 60 || /[\\/:*?"<>|]|\.\./.test(id)) throw new Error(S(en, '主题名不合法：' + id, 'Invalid theme name: ' + id));
           const file = path.join(config.DATA_DIR, 'themes', id + '.css');
-          if (!fs.existsSync(file)) throw new Error('CSS 主题不存在：' + id);
+          if (!fs.existsSync(file)) throw new Error(S(en, 'CSS 主题不存在：' + id, 'CSS theme not found: ' + id));
           fs.unlinkSync(file);
           applied.push({ op: 'theme_delete', kind: 'css', id });
         } else {
-          throw new Error('theme_delete 的 kind 必须是 colors 或 css');
+          throw new Error(S(en, 'theme_delete 的 kind 必须是 colors 或 css', 'theme_delete kind must be colors or css'));
         }
         continue;
       }
       // ---- write ----
       const rel = String(w.file || '').replace(/\\/g, '/').trim();
       if (!rel || rel.startsWith('/') || rel.split('/').includes('..')) {
-        throw new Error('文件路径不合法：' + w.file);
+        throw new Error(S(en, '文件路径不合法：' + w.file, 'Invalid file path: ' + w.file));
       }
       if (w.agent === METASOUL_ID && rel === 'agent.json') {
-        throw new Error('元灵不能通过操作块修改自己的 agent.json');
+        throw new Error(S(en, '元灵不能通过操作块修改自己的 agent.json', 'Metasoul cannot modify its own agent.json via operations'));
       }
       const target = config.readAgent(w.agent);
-      if (!target) throw new Error('智能体不存在：' + w.agent);
+      if (!target) throw new Error(S(en, '智能体不存在：' + w.agent, 'Agent not found: ' + w.agent));
       const dir = config.agentDir(w.agent);
       // 人设三件套的写回要留轨迹（谁改的、改前改后全文）
       const isPersona = config.PERSONA_FILES.map((f) => f.toLowerCase()).includes(rel.toLowerCase());
       const personaBefore = isPersona ? config.capturePersona(dir) : null;
       const file = path.resolve(dir, rel);
-      if (!file.startsWith(path.resolve(dir) + path.sep)) throw new Error('文件路径越界：' + w.file);
+      if (!file.startsWith(path.resolve(dir) + path.sep)) throw new Error(S(en, '文件路径越界：' + w.file, 'File path escapes the agent directory: ' + w.file));
       if (rel.endsWith('.json')) {
         let j;
-        try { j = JSON.parse(w.content); } catch { throw new Error('JSON 文件内容不合法：' + rel); }
+        try { j = JSON.parse(w.content); } catch { throw new Error(S(en, 'JSON 文件内容不合法：' + rel, 'Invalid JSON file content: ' + rel)); }
         if (rel === 'agent.json') {
           j.id = w.agent;                    // id 永远跟目录走，防止目录与内容自相矛盾
           if (target.builtin) j.builtin = true;
@@ -497,20 +560,22 @@ function applyOps(ops, config, actor) {
 }
 
 // 回复为空但只有操作块时，给用户一句可见的交代
-function fallbackText(applied) {
+function fallbackText(applied, en) {
   if (!applied.length) return '';
   const created = applied.filter((a) => a.op === 'create');
   const written = applied.filter((a) => a.op === 'write');
   const colors = applied.filter((a) => a.op === 'theme_colors');
   const cssT = applied.filter((a) => a.op === 'theme_css');
   const delT = applied.filter((a) => a.op === 'theme_delete');
+  const sep = en ? ', ' : '、';
   const bits = [];
-  if (created.length) bits.push('已创建：' + created.map((a) => a.name).join('、'));
-  if (written.length) bits.push('已修改 ' + written.length + ' 个文件：' + written.map((a) => a.name + '/' + a.file).join('、'));
-  if (colors.length) bits.push('颜色集：' + colors.map((a) => a.name).join('、'));
-  if (cssT.length) bits.push('CSS 主题：' + cssT.map((a) => a.name).join('、'));
-  if (delT.length) bits.push('已删除 ' + delT.length + ' 个主题');
-  return bits.join('；') + '。（颜色集与 CSS 主题在「设置 → 主题」里选择生效）';
+  if (created.length) bits.push(S(en, '已创建：', 'Created: ') + created.map((a) => a.name).join(sep));
+  if (written.length) bits.push(S(en, '已修改 ' + written.length + ' 个文件：', 'Updated ' + written.length + ' file(s): ') + written.map((a) => a.name + '/' + a.file).join(sep));
+  if (colors.length) bits.push(S(en, '颜色集：', 'Color sets: ') + colors.map((a) => a.name).join(sep));
+  if (cssT.length) bits.push(S(en, 'CSS 主题：', 'CSS themes: ') + cssT.map((a) => a.name).join(sep));
+  if (delT.length) bits.push(S(en, '已删除 ' + delT.length + ' 个主题', 'Deleted ' + delT.length + ' theme(s)'));
+  return bits.join(en ? '; ' : '；') + S(en, '。（颜色集与 CSS 主题在「设置 → 主题」里选择生效）',
+    '. (Select color sets and CSS themes under "Settings → Theme" to apply)');
 }
 
 module.exports = {

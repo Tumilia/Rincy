@@ -121,17 +121,26 @@ const PAST_SUFFIX = '\n</此前>';
 // 思考规范：有的模型把内心戏当正文输出，用户会看到大段英文推演。
 // 统一引导：思考进 think 标签（服务端会剥离并归入思考区），标签外才是正式回答。
 // 标签名用拼接构造，避免任何生成管线把字面量标签吞掉（1.4.2 起的老 bug）。
-const THINK_GUIDE =
-      '\n\n【输出格式】如果你需要内部思考、推演或斟酌措辞，把这些内容放在 ' +
-      '<' + 'think' + '> 标签内（它们会被隐藏，不出现在正文里）；标签外才是给用户看的正式回答。' +
-      '不要在标签外复述你的思考过程，也不要向用户提到这个约定本身；' +
-      '思考或回答里都不要写出这个标签符号本身（需要指代时就说「思考标签」）。';
+// 思考规范双语：这些字进 system prompt，英文界面收到中文约定会让模型用中文思考作答。
+// 标签名用拼接构造，避免任何生成管线把字面量标签吞掉（1.4.2 起的老 bug）。
+function thinkGuide(en) {
+  if (en) {
+    return '\n\n[Output format] If you need inner thinking, deliberation, or wording, put it inside a ' +
+      '<' + 'think' + '> tag (it is hidden and never shown in the reply); outside the tags is the formal answer for the user.' +
+      'Do not restate your thinking outside the tags, and never mention this convention to the user;' +
+      'never write the tag symbol itself in your thinking or reply — say "the think tag" instead.';
+  }
+  return '\n\n【输出格式】如果你需要内部思考、推演或斟酌措辞，把这些内容放在 ' +
+    '<' + 'think' + '> 标签内（它们会被隐藏，不出现在正文里）；标签外才是给用户看的正式回答。' +
+    '不要在标签外复述你的思考过程，也不要向用户提到这个约定本身；' +
+    '思考或回答里都不要写出这个标签符号本身（需要指代时就说「思考标签」）。';
+}
 
 function buildMessages(meta, text) {
   const dir = config.agentDir(meta.id);
   const messages = [{
     role: 'system',
-    content: buildSystemPrompt(meta, !meta.memory_warden?.enabled) + THINK_GUIDE,
+    content: buildSystemPrompt(meta, !meta.memory_warden?.enabled) + thinkGuide(isEn()),
   }];
   if (meta.memory_warden?.enabled) {
     // 孟婆开：近期+中期+远期融合体作为"此前对话的延续"进会话流
@@ -211,7 +220,7 @@ async function handleChat(req, res) {
   }
   // 元灵：system prompt 末尾追加所有其它智能体的内容快照 + 写回协议
   if (isSoul) {
-    messages[0].content += '\n\n' + metasoul.buildSnapshot(config) + '\n\n' + metasoul.protocolBlock();
+    messages[0].content += '\n\n' + metasoul.buildSnapshot(config, isEn()) + '\n\n' + metasoul.protocolBlock(isEn());
   }
   const params = config.clampParams(meta.params);
 
@@ -267,8 +276,8 @@ async function handleChat(req, res) {
   const MAX_TOOL_ROUNDS = 5;   // 一次回答最多跑 5 轮工具，防模型反复调用打转
   // 可用工具：元灵管智能体/主题；联网搜索对所有智能体开放（开了联网开关才有）
   const activeTools = [];
-  if (isSoul) activeTools.push(...tools.manageTools());
-  if (searchEngine) activeTools.push(...tools.searchTools());
+  if (isSoul) activeTools.push(...tools.manageTools(isEn()));
+  if (searchEngine) activeTools.push(...tools.searchTools(isEn()));
 
   // SSE 心跳：每 15 秒发一行注释，防 WebView/代理把安静的长连接掐掉
   //（前端只解析 data: 开头的行，注释行天然无害）
@@ -309,10 +318,10 @@ async function handleChat(req, res) {
       const roundTools = useBlockProtocol ? [] : activeTools;
       if (useBlockProtocol) {
         if (searchEngine) {
-          roundMessages[0] = { ...roundMessages[0], content: roundMessages[0].content + '\n\n' + websearch.protocolBlock() };
+          roundMessages[0] = { ...roundMessages[0], content: roundMessages[0].content + '\n\n' + websearch.protocolBlock(isEn()) };
         }
         if (isSoul) {
-          roundMessages[0] = { ...roundMessages[0], content: roundMessages[0].content + '\n\n' + metasoul.protocolBlock() };
+          roundMessages[0] = { ...roundMessages[0], content: roundMessages[0].content + '\n\n' + metasoul.protocolBlock(isEn()) };
         }
       }
       roundMessages.push(...extraMsgs);
@@ -351,7 +360,7 @@ async function handleChat(req, res) {
       applied = [];
       if (isSoul) {
         const parsed = metasoul.parseWrites(roundFull);
-        const r = metasoul.applyOps(parsed.ops, config, meta.name);
+        const r = metasoul.applyOps(parsed.ops, config, meta.name, isEn());
         applied = r.applied;
         // 坏块（JSON 解析失败/结构不认识）不能静默吞掉——否则元灵口头说"做好了"
         // 而什么都没发生，用户对着设置页一头雾水。把计数并进 errors 一起报给界面。
@@ -365,7 +374,7 @@ async function handleChat(req, res) {
           }
           send('metasoul', { errors });
         }
-        roundFull = parsed.cleaned || metasoul.fallbackText(applied) || roundFull;
+        roundFull = parsed.cleaned || metasoul.fallbackText(applied, isEn()) || roundFull;
         if (applied.length) send('metasoul', { applied });
       }
 
@@ -386,7 +395,7 @@ async function handleChat(req, res) {
               results.push({ id: tc.id, text: L('参数不合法，没执行。', 'Invalid arguments; nothing was done.') });
               continue;
             }
-            const r = metasoul.applyOps([op], config, meta.name);
+            const r = metasoul.applyOps([op], config, meta.name, isEn());
             if (r.applied.length) {
               applied.push(...r.applied);
               send('metasoul', { applied: r.applied });
@@ -408,7 +417,7 @@ async function handleChat(req, res) {
             try {
               const rs = await websearch.search(q, searchEngine, { signal: upstreamAbort.signal, page });
               action(L('搜索结果：' + rs.length + ' 条', 'Search results: ' + rs.length));
-              results.push({ id: tc.id, text: websearch.formatResults(q, rs, page) });
+              results.push({ id: tc.id, text: websearch.formatResults(q, rs, page, isEn()) });
             } catch (e) {
               action(L('搜索失败', 'Search failed'));
               results.push({ id: tc.id, text: L('搜索失败：', 'Search failed: ') + e.message });
@@ -423,7 +432,7 @@ async function handleChat(req, res) {
             try {
               const pageInfo = await websearch.openUrl(u, { signal: upstreamAbort.signal });
               action(L('已读取 ' + pageInfo.text.length + ' 字', 'Read ' + pageInfo.text.length + ' chars'));
-              results.push({ id: tc.id, text: websearch.formatPage(pageInfo) });
+              results.push({ id: tc.id, text: websearch.formatPage(pageInfo, isEn()) });
             } catch (e) {
               action(L('打开失败', 'Open failed'));
               results.push({ id: tc.id, text: L('打开失败：', 'Open failed: ') + e.message });
@@ -468,7 +477,7 @@ async function handleChat(req, res) {
           note('\n🔎 ' + w.q + (w.page > 1 ? L('（第 ' + w.page + ' 页）', ' (page ' + w.page + ')') : '') + ' …');
           try {
             const results = await websearch.search(w.q, searchEngine, { signal: upstreamAbort.signal, page: w.page });
-            found.push(websearch.formatResults(w.q, results, w.page));
+            found.push(websearch.formatResults(w.q, results, w.page, isEn()));
             note(L('（' + results.length + ' 条结果）', '(' + results.length + ' results)'));
           } catch (e) {
             fails.push('搜索「' + w.q + '」：' + e.message);
@@ -479,7 +488,7 @@ async function handleChat(req, res) {
           note('\n🌐 ' + u + ' …');
           try {
             const page = await websearch.openUrl(u, { signal: upstreamAbort.signal });
-            found.push(websearch.formatPage(page));
+            found.push(websearch.formatPage(page, isEn()));
             note(L('（' + page.text.length + ' 字）', '(' + page.text.length + ' chars)'));
           } catch (e) {
             fails.push('打开 ' + u + '：' + e.message);

@@ -39,24 +39,28 @@ function actionText(name, args, en) {
 }
 
 // ---------- 管理类工具（元灵专用） ----------
-function manageTools() {
+// 描述文本双语：这些字会进请求体发给模型——英文界面却收到中文工具说明，
+// 模型就会用中文思考和作答（用户反馈的「创建提示没国际化」主体就是这里）。
+function manageTools(en) {
+  const D = (zh, enS) => (en ? enS : zh);
   return [
     {
       type: 'function',
       function: {
         name: 'create_agent',
-        description: '新建一个 Rincy 智能体。用户要求"创建/新建/加一个智能体"时用它。建好后用户能在界面里继续编辑。',
+        description: D('新建一个 Rincy 智能体。用户要求"创建/新建/加一个智能体"时用它。建好后用户能在界面里继续编辑。',
+          'Create a new Rincy agent. Use it when the user asks to "create/add an agent". The user can keep editing it in the UI afterwards.'),
         parameters: {
           type: 'object',
           properties: {
-            name: { type: 'string', description: '智能体名字（必填）' },
-            description: { type: 'string', description: '一句话简介' },
-            soul_profile: { type: 'string', description: '完整人设：身份、经历、性格、说话习惯等' },
-            speech_style: { type: 'string', description: '说话特征（语气、口头禅风格）' },
-            address_user: { type: 'string', description: '怎么称呼用户' },
-            catchphrases: { type: 'array', items: { type: 'string' }, description: '口头禅列表' },
-            taboo: { type: 'string', description: '禁忌：绝不能说/绝不能做的事' },
-            extra_requirements: { type: 'string', description: '额外要求（工作区规则、格式偏好等）' },
+            name: { type: 'string', description: D('智能体名字（必填）', 'Agent name (required)') },
+            description: { type: 'string', description: D('一句话简介', 'One-line intro') },
+            soul_profile: { type: 'string', description: D('完整人设：身份、经历、性格、说话习惯等', 'Full persona: identity, background, personality, speech habits, etc.') },
+            speech_style: { type: 'string', description: D('说话特征（语气、口头禅风格）', 'Speech traits (tone, style of catchphrases)') },
+            address_user: { type: 'string', description: D('怎么称呼用户', 'How to address the user') },
+            catchphrases: { type: 'array', items: { type: 'string' }, description: D('口头禅列表', 'List of catchphrases') },
+            taboo: { type: 'string', description: D('禁忌：绝不能说/绝不能做的事', 'Taboos: things it must never say or do') },
+            extra_requirements: { type: 'string', description: D('额外要求（工作区规则、格式偏好等）', 'Extra requirements (workspace rules, format preferences, etc.)') },
           },
           required: ['name'],
         },
@@ -66,13 +70,14 @@ function manageTools() {
       type: 'function',
       function: {
         name: 'write_agent_file',
-        description: '修改某个智能体目录下的任意文件或配置（file 是相对路径，可带子目录；SOUL.md / AGENTS.md / IDENTITY.md / memory.md / agent.json 等都可以）。content 必须是文件完整的新内容，不是增量。',
+        description: D('修改某个智能体目录下的任意文件或配置（file 是相对路径，可带子目录；SOUL.md / AGENTS.md / IDENTITY.md / memory.md / agent.json 等都可以）。content 必须是文件完整的新内容，不是增量。',
+          'Modify any file or config under an agent directory (file is a relative path, subdirs allowed; SOUL.md / AGENTS.md / IDENTITY.md / memory.md / agent.json etc. all work). content must be the complete new file content, not a diff.'),
         parameters: {
           type: 'object',
           properties: {
-            agent: { type: 'string', description: '智能体 id（原样照抄管辖范围里括号中的 id）' },
-            file: { type: 'string', description: '相对路径，如 SOUL.md' },
-            content: { type: 'string', description: '文件完整的新内容' },
+            agent: { type: 'string', description: D('智能体 id（原样照抄管辖范围里括号中的 id）', 'Agent id (copy verbatim from the parentheses in the roster)') },
+            file: { type: 'string', description: D('相对路径，如 SOUL.md', 'Relative path, e.g. SOUL.md') },
+            content: { type: 'string', description: D('文件完整的新内容', 'Complete new file content') },
           },
           required: ['agent', 'file', 'content'],
         },
@@ -82,15 +87,17 @@ function manageTools() {
       type: 'function',
       function: {
         name: 'set_theme_colors',
-        description: '创建或修改一套自定义颜色主题。vars 里必须给全 8 个核心颜色键。id 用小写字母/数字/连字符，不要与内置色板重名。',
+        description: D('创建或修改一套自定义颜色主题。vars 里必须给全 8 个核心颜色键。id 用小写字母/数字/连字符，不要与内置色板重名。',
+          'Create or update a custom color theme. vars must contain all 8 core color keys. id: lowercase letters/digits/hyphens; do not clash with built-in palettes.'),
         parameters: {
           type: 'object',
           properties: {
-            id: { type: 'string', description: '颜色集 id（小写字母/数字/连字符，2-24 位）' },
-            name: { type: 'string', description: '显示名称，如「暮金」' },
+            id: { type: 'string', description: D('颜色集 id（小写字母/数字/连字符，2-24 位）', 'Color set id (lowercase letters/digits/hyphens, 2-24 chars)') },
+            name: { type: 'string', description: D('显示名称，如「暮金」', 'Display name, e.g. "Dusk Gold"') },
             vars: {
               type: 'object',
-              description: '颜色变量：--bg-base / --bg-panel / --label-primary / --label-secondary / --label-tertiary / --border-light / --border-medium / --accent（另可选 --dot-ok 等状态点色）',
+              description: D('颜色变量：--bg-base / --bg-panel / --label-primary / --label-secondary / --label-tertiary / --border-light / --border-medium / --accent（另可选 --dot-ok 等状态点色）',
+                'Color variables: --bg-base / --bg-panel / --label-primary / --label-secondary / --label-tertiary / --border-light / --border-medium / --accent (plus optional status-dot colors like --dot-ok)'),
               properties: {
                 '--bg-base': { type: 'string' },
                 '--bg-panel': { type: 'string' },
@@ -113,12 +120,13 @@ function manageTools() {
       type: 'function',
       function: {
         name: 'set_theme_css',
-        description: '创建或修改一个 CSS 主题（css 是完整 CSS 文件内容，同名覆盖）。需要外部字体时在 CSS 开头用 @rincy-resource 声明。',
+        description: D('创建或修改一个 CSS 主题（css 是完整 CSS 文件内容，同名覆盖）。需要外部字体时在 CSS 开头用 @rincy-resource 声明。',
+          'Create or update a CSS theme (css is the complete CSS file content; same name overwrites). For external fonts declare @rincy-resource at the top of the CSS.'),
         parameters: {
           type: 'object',
           properties: {
-            name: { type: 'string', description: '主题名，如「暮色」' },
-            css: { type: 'string', description: '完整 CSS 内容' },
+            name: { type: 'string', description: D('主题名，如「暮色」', 'Theme name, e.g. "Dusk"') },
+            css: { type: 'string', description: D('完整 CSS 内容', 'Complete CSS content') },
           },
           required: ['name', 'css'],
         },
@@ -128,12 +136,13 @@ function manageTools() {
       type: 'function',
       function: {
         name: 'delete_theme',
-        description: '删除自定义主题。kind=colors 删颜色集、kind=css 删 CSS 主题。',
+        description: D('删除自定义主题。kind=colors 删颜色集、kind=css 删 CSS 主题。',
+          'Delete a custom theme. kind=colors deletes a color set, kind=css deletes a CSS theme.'),
         parameters: {
           type: 'object',
           properties: {
-            kind: { type: 'string', enum: ['colors', 'css'], description: '要删的是颜色集还是 CSS 主题' },
-            id: { type: 'string', description: '主题 id 或名称' },
+            kind: { type: 'string', enum: ['colors', 'css'], description: D('要删的是颜色集还是 CSS 主题', 'Whether to delete a color set or a CSS theme') },
+            id: { type: 'string', description: D('主题 id 或名称', 'Theme id or name') },
           },
           required: ['kind', 'id'],
         },
@@ -143,18 +152,20 @@ function manageTools() {
 }
 
 // ---------- 联网类工具 ----------
-function searchTools() {
+function searchTools(en) {
+  const D = (zh, enS) => (en ? enS : zh);
   return [
     {
       type: 'function',
       function: {
         name: 'web_search',
-        description: '联网搜索。需要实时信息、事实核查或查找资料时用它。结果不够好可以翻页（page 传 2-9）。',
+        description: D('联网搜索。需要实时信息、事实核查或查找资料时用它。结果不够好可以翻页（page 传 2-9）。',
+          'Web search. Use it for real-time info, fact-checking, or research. If results are poor, page through (page 2-9).'),
         parameters: {
           type: 'object',
           properties: {
-            query: { type: 'string', description: '搜索词' },
-            page: { type: 'integer', description: '页码，从 1 开始（默认 1）' },
+            query: { type: 'string', description: D('搜索词', 'Search query') },
+            page: { type: 'integer', description: D('页码，从 1 开始（默认 1）', 'Page number starting at 1 (default 1)') },
           },
           required: ['query'],
         },
@@ -164,11 +175,12 @@ function searchTools() {
       type: 'function',
       function: {
         name: 'open_page',
-        description: '打开并读取某个网页的正文内容（比如搜索结果里的某一条）。',
+        description: D('打开并读取某个网页的正文内容（比如搜索结果里的某一条）。',
+          'Open and read the main content of a web page (e.g. one of the search results).'),
         parameters: {
           type: 'object',
           properties: {
-            url: { type: 'string', description: '网址' },
+            url: { type: 'string', description: D('网址', 'The URL') },
           },
           required: ['url'],
         },

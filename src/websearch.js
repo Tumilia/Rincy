@@ -223,8 +223,10 @@ async function openUrl(rawUrl, opts = {}) {
 }
 
 // 搜索结果 → 回填给模型的纯文本（有界：6 条 × 摘要 200 字）
-function formatResults(query, results, page) {
-  const lines = ['以下是「' + query + '」的实时搜索结果' + (page > 1 ? '（第 ' + page + ' 页）' : '') + '：'];
+function formatResults(query, results, page, en) {
+  const lines = [en
+    ? 'Here are the live search results for "' + query + '"' + (page > 1 ? ' (page ' + page + ')' : '') + ':'
+    : '以下是「' + query + '」的实时搜索结果' + (page > 1 ? '（第 ' + page + ' 页）' : '') + '：'];
   (results || []).forEach((r, i) => {
     lines.push('[' + (i + 1) + '] ' + r.title);
     lines.push('    ' + r.url);
@@ -234,12 +236,31 @@ function formatResults(query, results, page) {
 }
 
 // 网页正文 → 回填给模型的纯文本
-function formatPage(page) {
-  return '以下是网页「' + (page.title || '无标题') + '」（' + page.url + '）的正文内容：\n' + page.text;
+function formatPage(page, en) {
+  return en
+    ? 'Here is the main content of the page "' + (page.title || 'Untitled') + '" (' + page.url + '):\n' + page.text
+    : '以下是网页「' + (page.title || '无标题') + '」（' + page.url + '）的正文内容：\n' + page.text;
 }
 
 // system prompt 追加的联网协议（对齐元灵写回块的思路：块协议 + 服务端拦截）
-function protocolBlock() {
+function protocolBlock(en) {
+  if (en) {
+    return [
+      '[Web access] You can access the web in two ways:',
+      '① Search: output a code block tagged search, one query per line (max 2 lines). To page results, append |page at the end of a line (e.g. `xxx |2` = page 2, up to |9; omit for page 1):',
+      '```search',
+      'query',
+      '```',
+      '② Open a page: output a code block tagged open, one URL per line (max 2 lines):',
+      '```open',
+      'https://example.com/page',
+      '```',
+      'In a round where you output these blocks, do not write the formal answer; the system runs the search/fetch and feeds results back, then you answer formally, citing sources with links.',
+      'When you need the full content of a page (e.g. one of the search results), open its URL with ②.',
+      'Put that round\'s inner reasoning inside the think tag (the think tag), not bare in the reply.',
+      'If you do not need the web, just answer normally — do not output these blocks.',
+    ].join('\n');
+  }
   return [
     '【联网能力】你可以联网，有两种方式：',
     '① 搜索：输出语言标记为 search 的代码块，块内每行一个查询词（最多 2 行）。结果不够好时可以翻页：行尾加 |页码（如 `xxx |2` = 第 2 页，最高 |9），不写就是第 1 页：',
