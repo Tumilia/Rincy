@@ -1744,10 +1744,26 @@ function addBubble(who, text, opts = {}) {
     const th = document.createElement('div');
     th.className = 'thought folded';
     th.innerHTML = '<span class="thought-label">' + t('chat.thought_label') + '</span><span class="thought-caret">▾</span>';
+    // 存档里的动作行（以 · 开头）拆出来单独渲染，跟实时气泡长得一样
     const thText = document.createElement('span');
     thText.className = 'thought-text';
-    thText.textContent = opts.thought;
+    const plain = [], acts = [];
+    for (const ln of String(opts.thought || '').split('\n')) {
+      const s = ln.trim();
+      if (s.startsWith('· ')) acts.push(s.slice(2));
+      else plain.push(ln);
+    }
+    thText.textContent = plain.join('\n').trim();
     th.append(thText);
+    const thActions = document.createElement('div');
+    thActions.className = 'thought-actions';
+    for (const a of acts) {
+      const al = document.createElement('div');
+      al.className = 'action-line';
+      al.textContent = a;
+      thActions.append(al);
+    }
+    th.append(thActions);
     th.addEventListener('click', () => th.classList.toggle('folded'));
     div.append(th);
   }
@@ -1856,7 +1872,12 @@ async function send(opts = {}) {
           const tb = last.querySelector('.text');
           if (tb) {
             tb.textContent = state.breakpoint ? state.breakpoint.full : tb.textContent; // 断点文本打底，delta 接着拼
-            rec.aiBubble = { div: last, th, thText: th ? th.querySelector('.thought-text') : null, t: tb };
+            if (th && !th.querySelector('.thought-actions')) {
+            const ab = document.createElement('div');
+            ab.className = 'thought-actions';
+            th.append(ab);
+          }
+          rec.aiBubble = { div: last, th, thText: th ? th.querySelector('.thought-text') : null, t: tb };
             return rec.aiBubble;
           }
         }
@@ -1869,7 +1890,7 @@ async function send(opts = {}) {
       const th = document.createElement('div');
       th.className = 'thought';
       th.hidden = false; // 一开始就可见："思考中…"是明确状态，不是无声等待
-      th.innerHTML = '<span class="thought-label">' + t('chat.thinking') + '</span> <span class="thought-caret">▾</span><span class="thought-text"></span>';
+      th.innerHTML = '<span class="thought-label">' + t('chat.thinking') + '</span> <span class="thought-caret">▾</span><span class="thought-text"></span><div class="thought-actions"></div>';
       th.addEventListener('click', () => th.classList.toggle('folded')); // 思考区可折叠
       const tb = document.createElement('div');
       tb.className = 'text';
@@ -1918,6 +1939,20 @@ async function send(opts = {}) {
       if (curEvent === 'thought' && j.text) {
         aiBubble.th.hidden = false;
         aiBubble.thText.textContent += j.text;
+        if (state.currentId === agentId && !aiBubble.th.classList.contains('folded')) stickToBottom();
+      } else if (curEvent === 'action' && j.text) {
+        // 工具动作行：「搜索：xxx」「创建智能体：xxx」——一行一个，不混进思考正文
+        aiBubble.th.hidden = false;
+        let box = aiBubble.th.querySelector('.thought-actions');
+        if (!box) {
+          box = document.createElement('div');
+          box.className = 'thought-actions';
+          aiBubble.th.append(box);
+        }
+        const line = document.createElement('div');
+        line.className = 'action-line';
+        line.textContent = j.text;
+        box.append(line);
         if (state.currentId === agentId && !aiBubble.th.classList.contains('folded')) stickToBottom();
       } else if (curEvent === 'delta' && j.text) {
         full += j.text; rec.full = full; aiBubble.t.innerHTML = renderMarkdown(full);

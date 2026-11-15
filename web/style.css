@@ -388,7 +388,18 @@ dialog textarea { resize: vertical; }
   display: inline-block; margin-left: 4px;
   transition: transform .15s ease; opacity: .8;
 }
-.bubble.ai .thought.folded .thought-text { display: none; }
+/* 工具动作行：「搜索：xxx」「创建智能体：xxx」——一行一个，跟思考正文区分开 */
+.bubble.ai .thought .thought-actions { margin-top: 4px; }
+.bubble.ai .thought .thought-actions:empty { display: none; }
+.bubble.ai .thought .action-line {
+  color: var(--accent);
+  opacity: .92;
+  padding: 1px 0 1px 12px;
+  border-left: 2px solid var(--border-medium);
+  margin: 2px 0;
+}
+.bubble.ai .thought.folded .thought-text,
+.bubble.ai .thought.folded .thought-actions { display: none; }
 .bubble.ai .thought.folded .thought-caret { transform: rotate(-90deg); }
 /* 回复分支切换器：AI 气泡底部 ‹ n/m › */
 .variant-nav {
