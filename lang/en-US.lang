@@ -108,6 +108,8 @@ perm.history = Allow viewing chat archive
 perm.deep_think = Deep thinking (show & keep reasoning)
 files.changes_header = Persona change log
 chat.thought_label = Reasoning
+chat.thought_done = Thought for {count} second(s)
+chat.thought_stopped = Stopped
 chat.variant_title = Other versions of this reply
 perm.view_files = View raw config files
 

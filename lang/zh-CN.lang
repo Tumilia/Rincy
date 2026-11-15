@@ -108,6 +108,8 @@ perm.history = 允许查看历史存档
 perm.deep_think = 深度思考（显示并保留思考过程）
 files.changes_header = 人设修改轨迹
 chat.thought_label = 思考过程
+chat.thought_done = 已思考（用时 {count} 秒）
+chat.thought_stopped = 已停止
 chat.variant_title = 这条回复的其他版本
 perm.view_files = 查看原始配置文件
 

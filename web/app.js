@@ -1899,7 +1899,9 @@ async function send(opts = {}) {
       msgs.append(div);
       const thText = th.querySelector('.thought-text');
       msgs.scrollTop = msgs.scrollHeight;
-      rec.aiBubble = { div, th, thText, t: tb };
+      // 思考计时（借鉴 DeepSeek 网页版）：首个思考/动作→开始，首个正文→结束；
+      // 结束后标签换成「已思考（用时 N 秒）」，中断换「已停止」，全程没思考就藏区块
+      rec.aiBubble = { div, th, thText, t: tb, thinkStart: 0, thinkEnd: 0 };
       return rec.aiBubble;
     })();
     // 20 秒还没等到第一个字节就把状态说清楚（"思考中"→"模型还在想"）
@@ -1938,11 +1940,13 @@ async function send(opts = {}) {
       }
       if (curEvent === 'thought' && j.text) {
         aiBubble.th.hidden = false;
+        if (!aiBubble.thinkStart) aiBubble.thinkStart = Date.now();
         aiBubble.thText.textContent += j.text;
         if (state.currentId === agentId && !aiBubble.th.classList.contains('folded')) stickToBottom();
       } else if (curEvent === 'action' && j.text) {
         // 工具动作行：「搜索：xxx」「创建智能体：xxx」——一行一个，不混进思考正文
         aiBubble.th.hidden = false;
+        if (!aiBubble.thinkStart) aiBubble.thinkStart = Date.now();
         let box = aiBubble.th.querySelector('.thought-actions');
         if (!box) {
           box = document.createElement('div');
@@ -1955,6 +1959,7 @@ async function send(opts = {}) {
         box.append(line);
         if (state.currentId === agentId && !aiBubble.th.classList.contains('folded')) stickToBottom();
       } else if (curEvent === 'delta' && j.text) {
+        if (!aiBubble.thinkEnd) aiBubble.thinkEnd = Date.now();
         full += j.text; rec.full = full; aiBubble.t.innerHTML = renderMarkdown(full);
         if (state.currentId === agentId) stickToBottom();
       } else if (curEvent === 'metasoul' && (j.applied || j.errors)) {
@@ -1964,6 +1969,12 @@ async function send(opts = {}) {
           if (j.applied.some((a) => String(a.op || '').startsWith('theme_'))) refreshThemesAfterMetasoul();
         }
         if (j.errors && j.errors.length) toast(t('metasoul.fail', { e: j.errors[0].error }), { err: true });
+      } else if (curEvent === 'error' && j.message) {
+        // 服务端中途报错（如思考用足额度的引导）：以前被静默丢弃，气泡永远停在「思考中…」
+        if (!aiBubble.thinkEnd) aiBubble.thinkEnd = Date.now();
+        rec.streamErrored = true;
+        aiBubble.t.textContent = full ? aiBubble.t.textContent + '\n' + j.message : j.message;
+        stickToBottom();
       } else if (curEvent === 'done' && typeof j.full === 'string') {
         aiBubble.t.innerHTML = renderMarkdown(j.full) || '…';
         if (j.applied && j.applied.length) {
@@ -1992,6 +2003,7 @@ async function send(opts = {}) {
       }
     }
     if (!full && aiBubble.t.textContent === '…' && aiBubble.thText.textContent === '') aiBubble.t.textContent = t('chat.no_reply');
+    finalizeThinkLabel(rec, aiBubble, rec.streamErrored ? 'stopped' : 'done');
   } catch (e) {
     if (e && e.name === 'AbortError') {
       if (rec.stopRequested) {
@@ -1999,8 +2011,10 @@ async function send(opts = {}) {
       } else if (aiBubble) {
         aiBubble.t.textContent = t('chat.gave_up');
       }
+      finalizeThinkLabel(rec, aiBubble, 'stopped');
     } else if (aiBubble) {
       aiBubble.t.textContent = cnNetHint(e.message); // 其余错误照常显示在气泡里
+      finalizeThinkLabel(rec, aiBubble, 'stopped');
     } else {
       alert(e.message);
     }
@@ -2012,6 +2026,18 @@ async function send(opts = {}) {
     refreshChatUiState(); // 只刷新当前查看的智能体的按钮/圆点（后台流不抢界面）
     updateChatActions();
   }
+}
+
+// 思考区收尾（借鉴 DeepSeek 网页版的思考组标题状态机）：
+// 完成→「已思考（用时 N 秒）」；中断/出错→「已停止」；全程没思考→整块隐藏。
+// 直播气泡的标签不再永远停在「思考中…」（历史快照里卡住的根因之一）。
+function finalizeThinkLabel(rec, aiBubble, how) {
+  if (!aiBubble) return;
+  if (!aiBubble.thinkStart) { aiBubble.th.hidden = true; return; } // 模型压根没思考：别留个空壳
+  if (!aiBubble.thinkEnd) aiBubble.thinkEnd = Date.now();
+  const secs = Math.max(1, Math.round((aiBubble.thinkEnd - aiBubble.thinkStart) / 1000));
+  const label = how === 'done' ? t('chat.thought_done', { count: secs }) : t('chat.thought_stopped');
+  aiBubble.th.querySelector('.thought-label').textContent = label;
 }
 
 // 「停止」：掐断当前请求。气泡和已生成的部分内容都保留，输入框立即可再用
