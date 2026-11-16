@@ -1981,7 +1981,13 @@ async function send(opts = {}) {
           refreshAgents();
           if (j.applied.some((a) => String(a.op || '').startsWith('theme_'))) refreshThemesAfterMetasoul();
         }
-        if (regenerate) loadHistory(); // 重生成后重载：挂上 ‹ n/m › 版本切换器
+        if (regenerate) {
+          // 先标记收尾再重载：服务端发 done 前已把新版本存盘，此刻重载的历史里
+          // 已含本条回答。若仍把直播气泡当"进行中的流"接回末尾，同一条回答
+          // 会显示两遍（1.17.6 快照实测：历史气泡 ‹2/2› + 直播气泡并存）。
+          rec.finished = true;
+          loadHistory(); // 重生成后重载：挂上 ‹ n/m › 版本切换器
+        }
       } else if (j.message) {
         aiBubble.t.textContent = cnNetHint(j.message); // 人话报错，不吞消息（CN 环境附可达性提示）
       }
