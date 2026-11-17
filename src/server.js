@@ -125,22 +125,36 @@ const PAST_SUFFIX = '\n</此前>';
 // 标签名用拼接构造，避免任何生成管线把字面量标签吞掉（1.4.2 起的老 bug）。
 function thinkGuide(en) {
   if (en) {
-    return '\n\n[Output format] If you need inner thinking, deliberation, or wording, put it inside a ' +
-      '<' + 'think' + '> tag (it is hidden and never shown in the reply); outside the tags is the formal answer for the user.' +
-      'Do not restate your thinking outside the tags, and never mention this convention to the user;' +
-      'never write the tag symbol itself in your thinking or reply — say "the think tag" instead.';
+    return '\n\n[Thinking] Two ways to handle inner thoughts:\n' +
+      '· If your runtime gives you a separate thinking channel, use it — it is folded away and never shows up in the reply.\n' +
+      '· If there is none, put your inner thoughts inside a ' + '<' + 'think' + '> tag; that is hidden from the reply too.\n' +
+      'Either way, outside the tag/channel is the formal answer for the user.\n' +
+      'Think in your own voice and character — the character\'s inner monologue, not an analysis report about the user\'s input.\n' +
+      'Never restate your thinking in the reply and never mention this convention to the user; ' +
+      'never write the tag symbol itself (say "the think tag" instead).';
   }
-  return '\n\n【输出格式】如果你需要内部思考、推演或斟酌措辞，把这些内容放在 ' +
-    '<' + 'think' + '> 标签内（它们会被隐藏，不出现在正文里）；标签外才是给用户看的正式回答。' +
-    '不要在标签外复述你的思考过程，也不要向用户提到这个约定本身；' +
-    '思考或回答里都不要写出这个标签符号本身（需要指代时就说「思考标签」）。';
+  return '\n\n【思考】内心戏有两种去处：\n' +
+    '· 运行环境给了你独立的思考通道，就用它——那部分会被收起，不出现在给用户的正文里。\n' +
+    '· 没有独立通道，就把心里话放进 ' + '<' + 'think' + '> 标签里，同样不会出现在正文里。\n' +
+    '无论用哪种，标签/通道之外才是给用户看的正式回答。\n' +
+    '心里话就用你此刻的人设和口吻自言自语——是角色的心里话，不是对用户输入的分析报告。\n' +
+    '不要在正文里复述你的心里话，也不要向用户提到这个约定本身；' +
+    '别写出这个标签符号本身（需要指代时就说「思考标签」）。';
 }
+
+// 见过原生思考通道（delta.reasoning_content）的"智能体+模型"组合：
+// 它们的思考本来就是模型自己的声音，不需要任何提示词约定去改造——
+// 参考 DeepSeek 网页版：请求体只带 thinking:{type:'enabled'}，提示词里
+// 一个字都不教模型写标签。角色扮演的思考因此才自然（不会变成"1. 分析用户的输入"）。
+const nativeThinkingModels = new Set();
+const nativeThinkingKey = (meta) => `${meta.id}|${meta.model_id || ''}`;
 
 function buildMessages(meta, text) {
   const dir = config.agentDir(meta.id);
   const messages = [{
     role: 'system',
-    content: buildSystemPrompt(meta, !meta.memory_warden?.enabled) + thinkGuide(isEn()),
+    content: buildSystemPrompt(meta, !meta.memory_warden?.enabled)
+      + (nativeThinkingModels.has(nativeThinkingKey(meta)) ? '' : thinkGuide(isEn())),
   }];
   if (meta.memory_warden?.enabled) {
     // 孟婆开：近期+中期+远期融合体作为"此前对话的延续"进会话流
@@ -344,7 +358,11 @@ async function handleChat(req, res) {
             const n = Date.now();
             if (n - lastBpFlush > 1200) { lastBpFlush = n; flushBp('streaming'); }
           },
-          onThought: (t) => { thoughtText += t; send('thought', { text: t }); },
+          onThought: (t, info) => {
+            thoughtText += t;
+            if (info && info.source === 'native') nativeThinkingModels.add(nativeThinkingKey(meta));
+            send('thought', { text: t });
+          },
           onToolCalls: (calls) => { for (const c of calls) roundToolCalls.push(c); },
         }, note);
       } catch (e) {

@@ -302,7 +302,8 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, onT
     if (out) { full += out; onDelta(out); }
     if (th) {
       thought += th;
-      if (onThought) onThought(th); // 无论开关，只要模型输出了思考过程就外发
+      // 无论开关，只要模型输出了思考过程就外发；source 标出是标签剥离出来的
+      if (onThought) onThought(th, { source: 'tag' });
     }
   };
   // ---- 工具调用累积 ----
@@ -339,7 +340,8 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, onT
           if (delta.content) feedContent(delta.content);
           if (delta.reasoning_content) {
             thought += delta.reasoning_content;
-            if (onThought) onThought(delta.reasoning_content); // 无论开关，只要模型输出了思考过程就外发
+            // 原生思考通道：模型自己就在那儿思考，没有被任何提示词改造过
+            if (onThought) onThought(delta.reasoning_content, { source: 'native' });
           }
           if (Array.isArray(delta.tool_calls)) {
             for (const tc of delta.tool_calls) {
