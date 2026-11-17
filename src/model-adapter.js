@@ -9,12 +9,54 @@
 //   .../v1、.../v4、.../api/paas/v4、.../v1beta → 拼 /chat/completions
 //     （一些平台如 z.ai 用 /v4，Gemini 兼容层用 /v1beta——版本段不局限于 1）
 //   ...（如 api.openai.com）→ 拼 /v1/chat/completions
+function endpointOf(baseUrl) {
+  const b = String(baseUrl || '').trim().replace(/\/+$/, '');
+  if (!b) return '';
+  if (/\/chat\/completions$/i.test(b)) return b;
+  if (/\/v\d+[a-z]*$/i.test(b)) return `${b}/chat/completions`;
+  return `${b}/v1/chat/completions`;
+}
+
 function chatEndpoint(baseUrl) {
   const b = String(baseUrl || '').trim().replace(/\/+$/, '');
   if (!b) return '';
   if (/\/chat\/completions$/i.test(b)) return b;
   if (/\/v\d+[a-z]*$/i.test(b)) return `${b}/chat/completions`;
   return `${b}/v1/chat/completions`;
+}
+
+// ---------- 关思考（thinking off）的字段族 ----------
+// 参考 OpenClaw 的 thinkingFormat 分族（packages/ai/src/transports/openai-completions-direct-policy.ts）：
+//   通用 OpenAI 兼容端点 → reasoning_effort（OpenAI 官方系用 'none'，不少中转认 'off'）
+//   智谱 / DeepSeek 原生   → thinking:{type:'disabled'}
+//   Qwen 原生              → enable_thinking:false
+//   Together               → reasoning:{enabled:false}
+// 旧实现一律发 enable_thinking:false——非 Qwen 端点直接忽略它，模型照样思考，
+// "关闭思考"形同虚设（用户实测）。现在按候选序列降级：端点 400 点名不认时
+// 换下一个候选重发，命中的候选按端点缓存，后续请求直发，不再吃 400。
+const OFF_FIELDS_CANDIDATES = [
+  { reasoning_effort: 'off' },
+  { reasoning_effort: 'none' },
+  { thinking: { type: 'disabled' } },
+  { enable_thinking: false },
+];
+const OFF_FIELD_NAMES = ['reasoning_effort', 'thinking', 'enable_thinking', 'reasoning'];
+const offProfileCache = new Map(); // 端点+模型 → 命中的候选序号（-1 = 该端点不认任何关思考字段）
+
+// 从 400 报错正文里认出"端点不认的参数名"。
+// 认出的名字必须确实是我们发过的字段，否则按普通失败处理（别把参数乱剥）。
+function namedUnsupportedParams(detail, body) {
+  const text = String(detail || '');
+  if (!text) return [];
+  const looksLikeParamError = /unsupported parameter|unrecognized request argument|invalid[_ ]?value|unknown (request )?(parameter|argument)|not supported|does not support|unexpected (parameter|argument)|extra fields?/i.test(text);
+  if (!looksLikeParamError) return [];
+  const names = new Set();
+  for (const m of text.matchAll(/[`'"]([a-zA-Z_][a-zA-Z0-9_]{1,40})[`'"]/g)) names.add(m[1]);
+  // 裸名（OpenAI 风格："Unrecognized request argument supplied: thinking"）只认我们自己管的字段
+  for (const k of OFF_FIELD_NAMES.concat(['tools', 'tool_choice'])) {
+    if (k in body && new RegExp('(?<![a-zA-Z0-9_])' + k + '(?![a-zA-Z0-9_])').test(text)) names.add(k);
+  }
+  return [...names].filter((n) => n in body);
 }
 
 // 发起流式聊天。onDelta(text) 逐段回调正式回答；onThought(text) 回调思考过程（reasoning 模型）。返回完整回复文本。
@@ -38,9 +80,6 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, onT
     model,
     messages,
     stream: true,
-    // 深度思考开关：关掉时带上 enable_thinking=false（Qwen3/百炼等端点尊重此参数，
-    // 不识别的端点会忽略——那种模型思考起来照样收，只是不再展示/入档）
-    ...(think === false ? { enable_thinking: false } : {}),
     temperature: params.temperature,
     max_tokens: params.maxReplyTokens,
     top_p: params.top_p,
@@ -48,6 +87,17 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, onT
     // 工具调用：给了就带上（标准 OpenAI function calling）。端点不认会被剥掉重发（见下）。
     ...(tools && tools.length ? { tools, tool_choice: 'auto' } : {}),
   };
+
+  // 关思考：按端点族选字段族（见 OFF_FIELDS_CANDIDATES 注释）。命中过的端点直接复用。
+  const offCacheKey = endpointOf(baseUrl) + '|' + model;
+  let offIdx = offProfileCache.has(offCacheKey) ? offProfileCache.get(offCacheKey) : 0;
+  let offEnabled = think !== false;           // true = 不需要关 / 已确定用哪个字段
+  const applyOffFields = (b) => {
+    if (offEnabled || think !== false) return;
+    const cand = OFF_FIELDS_CANDIDATES[offIdx];
+    if (cand) Object.assign(b, cand);
+  };
+  applyOffFields(body);
 
   const headers = { 'Content-Type': 'application/json' };
   if (provider === 'cloud') headers.Authorization = `Bearer ${apiKey}`;
@@ -104,18 +154,20 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, onT
   }
   // （总上限定时器在读循环的 finally 里清理——此处绝不能再 getReader，会把流锁死）
 
+  // —— 400 兜底：剥掉端点不认的参数重发 ——
+  // 严格校验端点会点名不认识的参数（NVIDIA: "Unsupported parameter(s): `enable_thinking`"；
+  // OpenAI: "Unrecognized request argument supplied: reasoning_effort"）。
+  // 点名的确实是我们发过的才剥——剥完原样重试没意义（服务端校验不会因为多等一秒改主意）。
+  // 关思考字段被点名 → 换下一个候选继续试（命中的候选按端点缓存，见 OFF_FIELDS_CANDIDATES）。
   if (!res.ok || !res.body) {
-    let detail = '';
-    try { detail = (await res.text()).slice(0, 300); } catch { /* 读不到就略过 */ }
-    // 严格校验端点（如 NVIDIA 的 "Validation: Unsupported parameter(s): `enable_thinking`"）
-    // 会点名不认识的参数：只要点名的确实是我们发的，就剥掉立即重发一次——
-    // 同一个 body 原样重试没有意义（服务端校验不会因为多等一秒就改主意）。
-    // 点名的参数不在 body 里（报错与请求体对不上）→ 按普通失败处理。
-    const named = /unsupported parameter/i.test(detail)
-      ? [...detail.matchAll(/`([a-zA-Z_][a-zA-Z0-9_]*)`/g)].map((m) => m[1]).filter((n) => n in body)
-      : [];
-    if (res.status === 400 && named.length) {
-      const droppedTools = 'tools' in body;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      let detail = '';
+      try { detail = (await res.text()).slice(0, 400); } catch { /* 读不到就略过 */ }
+      const named = res.status === 400 ? namedUnsupportedParams(detail, body) : [];
+      if (!named.length) {
+        throw new Error(en ? `Model request failed (HTTP ${res.status})${detail ? ': ' + detail : ''}` : `模型请求失败（HTTP ${res.status}）${detail ? '：' + detail : ''}`);
+      }
+      const droppedTools = 'tools' in body && named.includes('tools');
       for (const n of named) delete body[n];
       // 端点不认 tools → 交给上层改用「代码块协议」重跑这一轮（别让整个聊天瘫掉）
       if (droppedTools) {
@@ -124,20 +176,37 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, onT
         err.toolsUnsupported = true;
         throw err;
       }
+      // 关思考字段被点名：换下一个候选字段族（off → none → thinking:{disabled} → enable_thinking）
+      const offRejected = think === false && !offEnabled && named.some((n) => OFF_FIELD_NAMES.includes(n));
+      if (offRejected) {
+        offIdx += 1;
+        if (offIdx >= OFF_FIELDS_CANDIDATES.length) {
+          offEnabled = true; // 该端点不认任何关思考字段：放弃关思考，别把聊天搞崩
+          offProfileCache.set(offCacheKey, -1);
+        } else {
+          applyOffFields(body);
+        }
+      }
       try {
         res = await doFetch(body);
-        if (!res.ok || !res.body) {
-          let d2 = '';
-          try { d2 = (await res.text()).slice(0, 300); } catch { /* 略过 */ }
-          throw new Error(en ? `Model request failed (HTTP ${res.status})${d2 ? ': ' + d2 : ''}` : `模型请求失败（HTTP ${res.status}）${d2 ? '：' + d2 : ''}`);
-        }
       } catch (e) {
         clearTimeout(overallTimer);
-        if (e instanceof Error && /模型请求失败|Model request failed/.test(e.message)) throw e;
         throw new Error(en ? 'Cannot reach the model API: ' + (e?.message || e) : '连不上模型接口：' + (e?.message || e));
       }
-    } else {
-      throw new Error(en ? `Model request failed (HTTP ${res.status})${detail ? ': ' + detail : ''}` : `模型请求失败（HTTP ${res.status}）${detail ? '：' + detail : ''}`);
+      if (res.ok && res.body) {
+        // 命中了：把这次用的候选记下来，下次直接发，不再吃 400
+        if (think === false && !offEnabled) offProfileCache.set(offCacheKey, offIdx);
+        break;
+      }
+      if (res.status !== 400) {
+        let d2 = '';
+        try { d2 = (await res.text()).slice(0, 300); } catch { /* 略过 */ }
+        throw new Error(en ? `Model request failed (HTTP ${res.status})${d2 ? ': ' + d2 : ''}` : `模型请求失败（HTTP ${res.status}）${d2 ? '：' + d2 : ''}`);
+      }
+      // 还是 400：继续下一轮（剥掉被点名的字段再试）
+      if (attempt === 5) {
+        throw new Error(en ? `Model request failed (HTTP 400)${detail ? ': ' + detail : ''}` : `模型请求失败（HTTP 400）${detail ? '：' + detail : ''}`);
+      }
     }
   }
 
