@@ -2,7 +2,7 @@
 
 **Rincy — True. Mini. Libre.**
 
-[下载](https://github.com/MC2049/Rincy/releases) · [下载 · CodeTrunk](https://repos.codetrunk.eu/mc2049/Rincy/releases) · [下载 · Gitee](https://gitee.com/MC2049/Rincy/releases) · [反馈](https://github.com/MC2049/Rincy/issues) · [讨论](https://github.com/MC2049/Rincy/discussions)
+[官网](https://rincy.pages.dev) · [下载](https://github.com/MC2049/Rincy/releases) · [下载 · CodeTrunk](https://repos.codetrunk.eu/mc2049/Rincy/releases) · [下载 · Gitee](https://gitee.com/MC2049/Rincy/releases) · [反馈](https://github.com/MC2049/Rincy/issues) · [讨论](https://github.com/MC2049/Rincy/discussions)
 
 **用你最顺手的方式，创建属于你的智能体。**
 
@@ -80,6 +80,7 @@ Rincy 是 Rin AI 家族的第一款产品。
 
 | 平台 | 区域 / 特点 | 地址 |
 | --- | --- | --- |
+| **官网** | 项目主页 | https://rincy.pages.dev |
 | **GitHub** | Global | https://github.com/MC2049/Rincy |
 | **CodeTrunk** | EU / AI-Friendly | https://repos.codetrunk.eu/mc2049/Rincy |
 | **Gitee** | China / 国内加速 | https://gitee.com/MC2049/Rincy |
