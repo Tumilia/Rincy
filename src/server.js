@@ -162,7 +162,14 @@ function buildMessages(meta, text) {
     }
   } else {
     // 孟婆关：完整对话记录照常全量发送（只取当前链——重生成分支/修改分支不进上下文）
-    for (const e of memory.listEntries(dir)) {
+    // 当前这条用户消息由末尾的 text 统一发送；存档末尾若已是同一条（普通发送先入档，
+    // 重生成时它本就在），重放时跳过，避免同一句话进上下文两次。
+    const entries = memory.listEntries(dir);
+    const dupeTail = entries.length > 0
+      && entries[entries.length - 1].kind === 'user'
+      && entries[entries.length - 1].text === text;
+    const pool = dupeTail ? entries.slice(0, -1) : entries;
+    for (const e of pool) {
       if (!e.text) continue;
       messages.push({ role: e.kind === 'user' ? 'user' : 'assistant', content: e.text });
     }
@@ -213,7 +220,9 @@ async function handleChat(req, res) {
     if (!text) { sendJSON(res, 400, { error: L('没有可重生成的内容', 'Nothing to regenerate') }); return; }
     // chat.md 裁了，分层记忆（memory.md）必须跟着重建——否则孟婆开着时，
     // 刚裁掉的旧回答仍躺在「近期记忆」里发给模型：上一版的回答阴魂不散。
-    memory.rebuildMemory(dir, meta);
+    // excludeTrailingUser：末尾的用户消息本轮要重新回答，别再进记忆，
+    // 否则它既在「近期记忆」里又作为当前消息，重生成时同一句话发两遍。
+    memory.rebuildMemory(dir, meta, { excludeTrailingUser: true });
   } else if (editing) {
     // 去掉最后一条用户消息及其后的 AI 回复，用编辑后的文本重发
     if (!text) { sendJSON(res, 400, { error: L('消息不能为空', 'Message is empty') }); return; }
@@ -1078,7 +1087,7 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, 200, { ok: true });
       return;
     }
-    const m = p.match(/^\/api\/agents\/([^/]+)(\/(history|params|memory-warden|behavior|flags|catchphrases|files|clear|text-fields|model|reset|fork|variant))?$/);
+    const m = p.match(/^\/api\/agents\/([^/]+)(\/(history|params|memory-warden|behavior|flags|catchphrases|files|clear|text-fields|model|reset|fork|variant|prompt))?$/);
     if (m) {
       const id = decodeURIComponent(m[1]);
       const action = m[3] || null;
@@ -1107,16 +1116,26 @@ const server = http.createServer(async (req, res) => {
         sendJSON(res, 200, { ok: true, agent: next });
         return;
       }
-      if (action === 'prompt' && req.method === 'POST') {
-        let body;
-        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
-        const patch = {};
-        if (body?.preset !== undefined) patch.prompt_preset = String(body.preset || 'classic');
-        if (body?.custom !== undefined) patch.prompt_custom = String(body.custom || '');
-        if (body?.post !== undefined) patch.post_prompt = String(body.post || '');
-        const next = config.updateAgent(id, patch);
-        if (!next) { sendJSON(res, 404, { error: L('找不到这个智能体', 'Agent not found') }); return; }
-        sendJSON(res, 200, { ok: true, agent: next });
+      if (action === 'prompt') {
+        if (req.method === 'GET') {
+          const meta = config.readAgent(id);
+          if (!meta) { sendJSON(res, 404, { error: L('找不到这个智能体', 'Agent not found') }); return; }
+          sendJSON(res, 200, { preset: meta.prompt_preset, custom: meta.prompt_custom, post: meta.post_prompt });
+          return;
+        }
+        if (req.method === 'POST') {
+          let body;
+          try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
+          const patch = {};
+          if (body?.preset !== undefined) patch.prompt_preset = String(body.preset || 'classic');
+          if (body?.custom !== undefined) patch.prompt_custom = String(body.custom || '');
+          if (body?.post !== undefined) patch.post_prompt = String(body.post || '');
+          const next = config.updateAgent(id, patch);
+          if (!next) { sendJSON(res, 404, { error: L('找不到这个智能体', 'Agent not found') }); return; }
+          sendJSON(res, 200, { ok: true, agent: next });
+          return;
+        }
+        sendJSON(res, 405, { error: L('方法不支持', 'Method not supported') });
         return;
       }
       if (action === 'behavior' && req.method === 'POST') {

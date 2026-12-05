@@ -312,18 +312,24 @@ async function updateMidSummary(agentDir, meta, modelConf, adapter) {
 //    近期记忆 = 最近 N 条完整带时间戳的对话（N = params.context_recent_count）
 //    中期记忆 = 再往前 M 条，压缩成摘要（M = N × 遗忘速度倍数；骨架版：截短，后续接模型摘要）
 //    远期记忆 = 剩下的，只留要点关键词
-function rebuildMemory(agentDir, meta) {
+function rebuildMemory(agentDir, meta, opts = {}) {
   const speed = meta?.memory_warden?.speed || 'standard';
   const recentCount = Math.max(1, Number(meta?.params?.context_recent_count) || 10);
   const midFactor = SPEED_MID_FACTOR[speed] ?? SPEED_MID_FACTOR.standard;
 
   const entries = listEntries(agentDir);
+  // 重生成中间态：末尾的用户消息本轮正要重新回答——它已作为"当前消息"单独进上下文，
+  // 不能再进分层记忆，否则同一句话会以「此前对话的延续」和当前消息出现两次。
+  // 只摘最后一条（更早的连续用户消息仍留在记忆里，否则会整句丢失）。
+  const pool = (opts.excludeTrailingUser && entries.length && entries[entries.length - 1].kind === 'user')
+    ? entries.slice(0, -1)
+    : entries;
   let recent, mid, far;
   if (!Number.isFinite(midFactor)) {
-    recent = entries; mid = []; far = []; // 不遗忘：全部完整保留
+    recent = pool; mid = []; far = []; // 不遗忘：全部完整保留
   } else {
-    recent = entries.slice(-recentCount);
-    const older = entries.slice(0, Math.max(0, entries.length - recentCount));
+    recent = pool.slice(-recentCount);
+    const older = pool.slice(0, Math.max(0, pool.length - recentCount));
     const midCount = Math.min(older.length, recentCount * midFactor);
     mid = older.slice(-midCount);
     far = older.slice(0, Math.max(0, older.length - midCount));
