@@ -11,10 +11,15 @@ const path = require('path');
 const metasoul = require('./metasoul');
 const memory = require('./memory');
 
-// 数据目录：可用 RINCY_DATA_DIR 指定（Android 启动器借此把数据放在私有 home 下，重置运行环境不丢）
+// 数据目录：可用 RINCY_DATA_DIR 指定（Android 启动器借此把数据放在私有 home 下，重置运行环境不丢）。
+// 未指定时：包旁有 data/（git clone / 已用过的 payload）就接着用；
+// 没有（npm 全局安装进 node_modules，升级会清掉）则退到 ~/.rincy——判断在模块加载时做一次，
+// 之后不再变，不会因为首次运行建了目录而在两种布局间反复横跳。
 const DATA_DIR = process.env.RINCY_DATA_DIR
   ? path.resolve(process.env.RINCY_DATA_DIR)
-  : path.join(__dirname, '..', 'data');
+  : fs.existsSync(path.join(__dirname, '..', 'data'))
+    ? path.join(__dirname, '..', 'data')
+    : path.join(require('os').homedir(), '.rincy');
 const AGENTS_DIR = path.join(DATA_DIR, 'agents');
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 const BACKUP_SETTINGS_FILE = path.join(DATA_DIR, 'settings.backup.json');

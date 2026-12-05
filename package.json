@@ -1,6 +1,29 @@
 {
   "name": "rincy",
   "version": "2.0.0-snapshot2",
+  "description": "Rincy — 小号大管家：角色扮演智能体服务器（OpenClaw 工作区格式 + 孟婆记忆）",
+  "license": "MIT",
+  "bin": {
+    "rincy": "bin/rincy.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "web",
+    "lang",
+    "themes",
+    "scripts",
+    "README.md",
+    "LICENSE",
+    "quick-start.md"
+  ],
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
     "busboy": "^1.6.0",
     "tar": "^7.5.22"
