@@ -321,3 +321,11 @@ settings.theme_res_confirm_license = 许可：{license}
 settings.theme_res_confirm_note = 说明：{note}
 settings.theme_res_confirm_hint = 确认无误再下载。文件会存到本机供该主题使用，不会自动执行。
 settings.theme_res_confirm_ok = 下载
+
+# ---- 提示词插槽（2.0） ----
+fold.prompt = 提示词
+prompt.preset = 主提示词预设
+prompt.custom = 自定义主提示词
+prompt.custom_ph = 留空=用上面选的预设。{{char}} = 它的名字，{{user}} = 对用户的称呼。
+prompt.post = 历史之后的补充指令
+prompt.post_ph = 放在对话记录之后、当前这句之前。{{char}} / {{user}} 同样可用。

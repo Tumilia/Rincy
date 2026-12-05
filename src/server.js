@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 
 const config = require('./config');
+const prompts = require('./prompts.js');
 const Busboy = require('busboy');
 const memory = require('./memory');
 const adapter = require('./model-adapter');
@@ -84,17 +85,14 @@ function buildSystemPrompt(meta, includeMemNotes) {
   try { soul = fs.readFileSync(path.join(dir, 'SOUL.md'), 'utf8'); } catch { /* 没有人设就跳过 */ }
   try { rules = fs.readFileSync(path.join(dir, 'AGENTS.md'), 'utf8'); } catch { /* 没有规则就跳过 */ }
   const parts = [];
+  // 主提示词走插槽（prompts.js）：预设或用户自定义，措辞由用户说了算。
   // 人设/规则不裸注入：裸注入时模型把它当"外部资料"，会照实说出
-  // "根据 SOUL.md 我应该……"（1.10.1 实测）。包装成第一人称身份：
-  // 这些内容就是你，不是文档。措辞以肯定句为主（1.7.0 教训：
-  // 否定句堆多了弱模型会钻牛角尖），只在结尾留一句边界。
-  const head = '【你是谁】下面的内容不是外部资料，就是你自己：你的性情、说话方式与行事分寸。' +
-    '你不是在扮演，你就是这个人——对话里始终以第一人称活着、说话、做事。' +
-    '你的内在设定对外不存在：用户问起你为何这样想，就用这个身份自然回答，不引用任何设定文件。';
-  parts.push(head
-    + (soul ? '\n\n<soul>\n' + soul + '\n</soul>' : '')
-    + (rules ? '\n\n<rules>\n' + rules + '\n</rules>' : '')
-    + '\n\n<分寸>\n' + config.paramsBlock(meta.params) + '\n</分寸>');
+  // "根据 SOUL.md 我应该……"（1.10.1 实测）。所以用主提示词把它们认成"你本人"。
+  const pr = prompts.resolve(meta);
+  if (pr.text) parts.push(pr.text);
+  if (soul) parts.push('<soul>\n' + soul + '\n</soul>');
+  if (rules) parts.push('<rules>\n' + rules + '\n</rules>');
+  parts.push('<分寸>\n' + config.paramsBlock(meta.params) + '\n</分寸>');
   if (includeMemNotes) {
     // 孟婆关：全量历史已发，memory.md 只作补充要点（同样不叫"记忆"）
     const mem = memory.readMemory(dir);
@@ -178,6 +176,10 @@ function buildMessages(meta, text) {
     const ar = fs.readFileSync(path.join(dir, 'ARCHIVE.md'), 'utf8').trim();
     if (ar) messages.push({ role: 'user', content: '【归档纪念】以下是你此前经历的纪念摘要：\n' + ar });
   } catch { /* 无归档 */ }
+  // 历史之后的补充指令（post prompt）：长对话末尾用来压住人设/纠偏，
+  // 位置跟 SillyTavern 的 post-history 指令一致——放在历史之后、当前这句之前。
+  const prPost = prompts.resolve(meta).post;
+  if (prPost) messages.push({ role: 'system', content: prPost });
   messages.push({ role: 'user', content: text });
   return messages;
 }
@@ -608,6 +610,14 @@ const server = http.createServer(async (req, res) => {
       try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
       try { sendJSON(res, 200, { ok: true, agent: config.createAgent(body || {}) }); }
       catch (e) { sendJSON(res, 400, { error: e.message }); }
+      return;
+    }
+    if (p === '/api/prompts' && req.method === 'GET') {
+      sendJSON(res, 200, { presets: prompts.list() });
+      return;
+    }
+    if (p === '/api/prompts/<id>' && req.method === 'GET') {
+      sendJSON(res, 200, { preset: prompts.detail(decodeURIComponent(p.slice('/api/prompts/'.length))) });
       return;
     }
     if (p === '/api/agents' && req.method === 'GET') {
@@ -1097,6 +1107,18 @@ const server = http.createServer(async (req, res) => {
         sendJSON(res, 200, { ok: true, agent: next });
         return;
       }
+      if (action === 'prompt' && req.method === 'POST') {
+        let body;
+        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
+        const patch = {};
+        if (body?.preset !== undefined) patch.prompt_preset = String(body.preset || 'classic');
+        if (body?.custom !== undefined) patch.prompt_custom = String(body.custom || '');
+        if (body?.post !== undefined) patch.post_prompt = String(body.post || '');
+        const next = config.updateAgent(id, patch);
+        if (!next) { sendJSON(res, 404, { error: L('找不到这个智能体', 'Agent not found') }); return; }
+        sendJSON(res, 200, { ok: true, agent: next });
+        return;
+      }
       if (action === 'behavior' && req.method === 'POST') {
         let body;
         try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
@@ -1144,6 +1166,8 @@ const server = http.createServer(async (req, res) => {
           speech_style: 'speech_style',     // 说话特征 → SOUL.md
           taboo: 'taboo',                   // 禁忌 → AGENTS.md
           extra_requirements: 'extra_requirements', // 额外要求 → AGENTS.md
+          prompt_custom: 'prompt_custom',   // 自定义主提示词
+          post_prompt: 'post_prompt',       // 历史之后的补充指令
         };
         const key = mapping[body?.field];
         if (!key) { sendJSON(res, 400, { error: '不认识的字段: ' + (body?.field || '') }); return; }
@@ -1343,6 +1367,10 @@ const server = http.createServer(async (req, res) => {
     console.log('[autosave] 智能体快照已更新（' + agentsList.length + ' 个）');
   } catch (e) { console.error('[autosave] 快照失败（不阻塞启动）：', e.message); }
 })();
+
+// 一次性清理：老版本渲染进 SOUL.md 的"## 边界"（自带的边界/安全提示）。
+// 边界改由用户自己写（taboo / extra_requirements 仍可编辑），机器写的那段删掉。
+try { const n = config.migrateLegacyPrompts(); if (n) console.log(`[prompt] 已清理 ${n} 个旧人设里的自带边界段`); } catch (e) { /* 尽力而为 */ }
 
 // 一次性清理：午夜/樱花自 1.6.0 起是内置颜色集，不再以 CSS 主题形式存在。
 // 老设备升级后 themes/ 里可能还残留这两个文件，会把颜色集和 CSS 主题搞混。

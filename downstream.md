@@ -270,6 +270,62 @@ data/
 
 ---
 
+## 4. 下游系统提示词插槽
+
+为让系统提示词可编辑、可切换，Rincy 在每个智能体的 `agent.json` 内新增三个字段：
+
+- `prompt_preset`：内置预设的 ID（`classic / roleplay / roleplay-deep / actor / assistant / blank`），决定默认的主提示词文本。
+- `prompt_custom`：用户自己写的主提示词。若非空，则**完全替换**预设文本，省略即用预设。
+- `post_prompt`：历史之后的补充指令（ST 的 jailbreak/post-history 槽位）。**放在历史之后、当前用户消息之前**，用来压住人设或附加行为指令。
+
+预设风格（措辞借鉴 SillyTavern 思路，但全部自写，避免 AGPL 冲突）：
+
+| 预设 ID | 说明 |
+| --- | --- |
+| `classic` | 默认：先认下自己是谁，再照人设与行为约定说话 |
+| `roleplay` | 极简角色扮演：写角色该说的下一句 |
+| `roleplay-deep` | 角色扮演（沉浸）：细节、感官描写，一次只写一段、最多四段 |
+| `actor` | 演员式入戏：不管对方怎么叫 AI/模型/程序，都在角色里说话 |
+| `assistant` | 助手模式：不玩角色，直接有用、说人话 |
+| `blank` | 空白：自己从头写 |
+
+宏 `{{char}}` → 智能体名字，`{{user}}` → 对用户的称呼。
+
+插槽的注入方式参考 SillyTavern：
+1. **主提示词**：在 `buildSystemPrompt` 里先输出 `pr.text`，再输出 `<soul>`、`<rules>`、`<分寸>`。
+2. **历史后指令**：在 `buildMessages` 里，`pr.post` 作为最后一条 system 消息，放在聊天历史之后、当前用户消息之前。即 `messages.push({ role: 'system', content: pr.post })`。
+
+**AIRP（AI 角色扮演）提示**：挑选一个预设，然后在调试屏「提示词」区块里填入 `prompt_custom`，或直接编辑 textarea。用以下方式导入 SillyTavern 的角色卡（v2 JSON）：
+
+```
+{
+  "description": "角色简介",
+  "personality": "性格描述",
+  "scenario": "情景背景",
+  "mes_example": "首条消息范例",
+  "system_prompt": "主提示词文本",
+  "post_history_instructions": "历史后指令"
+}
+```
+
+**自检清单**：
+
+- [ ] 主提示词中不出现“非外部资料”等安全套话（已在 preset 中完成）
+- [ ] 边界段已从 SOUL.md 中清除（`migrateLegacyPrompts` 已运行）
+- [ ] `prompt_preset` / `prompt_custom` / `post_prompt` 已在 `agent.json` 中设好
+- [ ] 若要切换预设，先把 `prompt_custom` 留空，再在预设下拉里切，再若要自定义就填 `prompt_custom`
+- [ ] post_prompt 只在长对话末尾生效（别把它当常驻主提示）
+
+**常见问答**：
+
+- **Q**：改了 `prompt_preset` 为什么界面没变？
+  - A：因为 `prompt_custom` 非空，会覆盖预设。把它留空。
+- **Q**：明明设了 post_prompt 怎么不生效？
+  - A：需要孟婆关开启或关闭才会发送 system 消息？实际上 post prompt 始终作为 system 消息插进 messages 里——确认对话里有历史记录（`history.visible: true`），且当前这条 user 消息不是第一条。
+
+更多细节见 `src/prompts.js` 的注释与 `src/server.js` 的 `buildSystemPrompt / buildMessages` 实现。
+
+
 ## 5. 智能体开发
 
 ### 5.1 一个智能体由哪些文件组成

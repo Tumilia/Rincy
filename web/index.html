@@ -198,6 +198,28 @@
         </div>
       </details>
 
+      <!-- 提示词（默认折叠） -->
+      <details class="fold">
+        <summary data-i18n="fold.prompt">提示词</summary>
+        <div class="fold-inner">
+          <div class="field">
+            <label class="field-label" for="sel-prompt-preset" data-i18n="prompt.preset">主提示词预设</label>
+            <select id="sel-prompt-preset"></select>
+            <span class="field-tip" id="prompt-preset-desc"></span>
+          </div>
+          <div class="field">
+            <label class="field-label" for="tf-prompt-custom" data-i18n="prompt.custom">自定义主提示词</label>
+            <textarea id="tf-prompt-custom" data-textfield="prompt_custom" rows="5" placeholder="留空=用上面选的预设。&#123;&#123;char&#125;&#125; = 它的名字，&#123;&#123;user&#125;&#125; = 对用户的称呼。" data-i18n-ph="prompt.custom_ph"></textarea>
+            <span class="saved-hint" aria-live="polite"></span>
+          </div>
+          <div class="field">
+            <label class="field-label" for="tf-post-prompt" data-i18n="prompt.post">历史之后的补充指令</label>
+            <textarea id="tf-post-prompt" data-textfield="post_prompt" rows="3" placeholder="放在对话记录之后、这句之前。&#123;&#123;char&#125;&#125; / &#123;&#123;user&#125;&#125; 同样可用。" data-i18n-ph="prompt.post_ph"></textarea>
+            <span class="saved-hint" aria-live="polite"></span>
+          </div>
+        </div>
+      </details>
+
       <!-- 身份（默认折叠） -->
       <details class="fold">
         <summary data-i18n="fold.identity">身份</summary>

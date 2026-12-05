@@ -173,12 +173,6 @@ function renderSoul(meta) {
     lines.push('（这些是你的口头禅——在自然的时机用，不要每句都塞。）');
     lines.push('');
   }
-  lines.push('## 边界');
-  lines.push('');
-  lines.push('- 私密的事永远保密。');
-  lines.push('- 拿不准时先问，再对外行动。');
-  lines.push('- 你不是用户本人——在多人聊天里小心说话。');
-  lines.push('');
   lines.push('## 连续性');
   lines.push('');
   lines.push('每次会话你都是新醒的。你们的过去会随对话一起带给你，像记得的事一样自然沿用——这就是你延续的方式。');
@@ -276,10 +270,43 @@ function createAgent({ name, description }) {
     taboo: '',
     extra_requirements: '',
     model_id: '',
+    // 提示词插槽：主提示词预设 + 用户自定义主提示词 + 历史后的补充指令
+    prompt_preset: 'classic',
+    prompt_custom: '',
+    post_prompt: '',
   };
   writeAgentFiles(meta);
   fs.mkdirSync(path.join(AGENTS_DIR, id, 'history'), { recursive: true });
   return meta;
+}
+
+// 老版本渲染的 SOUL.md 里带一段自带的"## 边界"（安全提示）。
+// 现在边界由用户自己写（extra_requirements / taboo 都还能编辑），
+// 这段机器生成的原文一次性清掉——只认这段一模一样的文字，别的地方不动。
+const LEGACY_BOUNDARY = `## 边界
+
+- 私密的事永远保密。
+- 拿不准时先问，再对外行动。
+- 你不是用户本人——在多人聊天里小心说话。
+
+`;
+function migrateLegacyPrompts() {
+  let touched = 0;
+  try {
+    const dirs = fs.readdirSync(AGENTS_DIR, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => path.join(AGENTS_DIR, d.name));
+    for (const dir of dirs) {
+      const f = path.join(dir, 'SOUL.md');
+      try {
+        const raw = fs.readFileSync(f, 'utf8');
+        if (!raw.includes(LEGACY_BOUNDARY)) continue;
+        fs.writeFileSync(f, raw.split(LEGACY_BOUNDARY).join(''), 'utf8');
+        touched++;
+      } catch { /* 没有就算了 */ }
+    }
+  } catch { /* 目录都读不到就跳过 */ }
+  return touched;
 }
 
 function readAgent(id) {
@@ -306,6 +333,10 @@ function updateAgent(id, patch) {
   if (patch.name) next.name = String(patch.name).trim();
   if (patch.description !== undefined) next.description = String(patch.description || '').trim();
   if (patch.model_id !== undefined) next.model_id = String(patch.model_id || '');
+  // 提示词插槽：预设 id 合法性由 prompts 模块兜底（认不出的 id 落回默认预设）
+  if (patch.prompt_preset !== undefined) next.prompt_preset = String(patch.prompt_preset || 'classic');
+  if (patch.prompt_custom !== undefined) next.prompt_custom = String(patch.prompt_custom || '');
+  if (patch.post_prompt !== undefined) next.post_prompt = String(patch.post_prompt || '');
   // 文字配置字段（text-fields 接口）：soul→soul_profile，其余同名顶层字符串字段
   const textFields = ['soul_profile', 'address_user', 'speech_style', 'taboo', 'extra_requirements'];
   for (const f of textFields) {
@@ -688,7 +719,7 @@ async function importAgents(tarBuffer) {
   }
 }
 
-module.exports = { capturePersona, logPersonaChanges, PERSONA_FILES,
+module.exports = { capturePersona, logPersonaChanges, PERSONA_FILES, migrateLegacyPrompts,
   PARAM_DEFS, clampParams, paramsBlock,
   createAgent, readAgent, updateAgent, listAgents, deleteAgent, agentDir, exportAgents, importAgents,
   renderSoul, renderAgentsMd, renderIdentity,

@@ -1,8 +1,9 @@
 {
   "name": "rincy",
-  "version": "1.17.9",
+  "version": "2.0-snapshot1",
   "dependencies": {
     "busboy": "^1.6.0",
     "tar": "^7.5.22"
-  }
+  },
+  "changelog": "2026-11-25 15:00:00 - docs: \u8865\u5145\u4e0b\u6e38\u5f00\u53d1\u6307\u5357\uff08\u4e3b\u9898/\u667a\u80fd\u4f53\uff09\uff0cREADME \u672b\u5c3e\u52a0\u9879\u76ee\u7f72\u540d\uff0cprompts \u6a21\u5757\u65b0\u589e\uff0c\u767d\u540d\u5355\u66f4\u65b0\uff0crincy-payload-2.0-snapshot1.zip"
 }

@@ -321,3 +321,11 @@ settings.theme_res_confirm_license = License: {license}
 settings.theme_res_confirm_note = Note: {note}
 settings.theme_res_confirm_hint = Check it before downloading. The file is stored locally for this theme; nothing is executed.
 settings.theme_res_confirm_ok = Download
+
+# ---- Prompt slots (2.0) ----
+fold.prompt = Prompt
+prompt.preset = Main prompt preset
+prompt.custom = Custom main prompt
+prompt.custom_ph = Leave empty to use the preset above. {{char}} = its name, {{user}} = how it addresses you.
+prompt.post = Post-history instructions
+prompt.post_ph = Placed after the chat history, before the current message. {{char}} / {{user}} work here too.

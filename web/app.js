@@ -497,11 +497,14 @@ function renderTextFields(agent) {
     speech_style: a.speech_style || '',
     taboo: a.taboo || '',
     extra_requirements: a.extra_requirements || '',
+    prompt_custom: a.prompt_custom || '',
+    post_prompt: a.post_prompt || '',
   };
   $$('[data-textfield]').forEach((el) => {
     const k = el.dataset.textfield;
     if (k in v) el.value = v[k];
   });
+  syncPromptPreset(a);
 }
 
 function flashSaved(el) {
@@ -538,6 +541,63 @@ function bindTextField(el) {
 
 function bindTextFields() {
   $$('[data-textfield]').forEach(bindTextField);
+}
+
+// ---------- 提示词：预设下拉 ----------
+let promptPresets = [];
+
+async function loadPromptPresets() {
+  const sel = $('#sel-prompt-preset');
+  if (!sel) return;
+  try {
+    const d = await api('/api/prompts');
+    promptPresets = (d && d.presets) || [];
+  } catch { promptPresets = []; }
+  sel.innerHTML = '';
+  for (const p of promptPresets) {
+    const o = document.createElement('option');
+    o.value = p.id;
+    o.textContent = p.name;
+    sel.append(o);
+  }
+  sel.onchange = async () => {
+    if (!state.currentId) return;
+    try {
+      const { agent } = await api(`/api/agents/${state.currentId}/prompt`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preset: sel.value }),
+      });
+      state.agent = agent;
+      state.agents = state.agents.map((x) => (x.id === agent.id ? agent : x)).filter(Boolean);
+      showPromptPresetDesc(sel.value);
+      toast(t('common.saved'));
+    } catch (e) { alert(e.message); }
+  };
+}
+
+function showPromptPresetDesc(id) {
+  const el = $('#prompt-preset-desc');
+  if (!el) return;
+  const p = promptPresets.find((x) => x.id === id);
+  el.textContent = p ? (p.desc || '') : '';
+}
+
+function syncPromptPreset(agent) {
+  const sel = $('#sel-prompt-preset');
+  if (!sel) return;
+  const cur = (agent && agent.prompt_preset) || 'classic';
+  if (!sel.options.length && promptPresets.length) {
+    sel.innerHTML = '';
+    for (const p of promptPresets) {
+      const o = document.createElement('option');
+      o.value = p.id;
+      o.textContent = p.name;
+      sel.append(o);
+    }
+  }
+  sel.value = cur;
+  showPromptPresetDesc(cur);
 }
 
 // ---------- 系统：当前对话选用的模型（模型库在全局设置里管理） ----------
@@ -2162,6 +2222,7 @@ async function init() {
   bindChoices();
   bindAgentModel();
   bindTextFields();
+  await loadPromptPresets();
   bindClearMemory();
   bindChatActions();
   bindResetMetasoul();
