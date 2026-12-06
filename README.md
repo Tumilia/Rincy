@@ -124,6 +124,24 @@ Rincy 是 Rin AI 家族的第一款产品。
 
 ### 启动
 
+#### 方式一：npm 安装（最简单）
+
+```bash
+
+npm install -g rincy
+
+rincy                    # 启动，浏览器打开 http://127.0.0.1:3000
+
+rincy start -p 3080      # 自定义端口
+
+rincy u                  # 升级到最新版
+
+```
+
+数据默认在 `~/.rincy`（可用环境变量 `RINCY_DATA_DIR` 改位置）。
+
+#### 方式二：从源码运行
+
 ```bash
 
 git clone https://github.com/MC2049/Rincy.git
@@ -369,6 +387,7 @@ Rin 同时是个递归缩写（GNU 式：GNU = GNU's Not Unix）：
 
 | 形态 | 产物 | 说明 |
 | --- | --- | --- |
+| npm 包 | [`rincy`](https://www.npmjs.com/package/rincy) | `npm i -g rincy`，带 `rincy` 命令（start / update / version） |
 | 本体（payload） | `rincy-payload-x.y.z.zip` | 源码包：src/ web/ lang/ themes/ + package.json。桌面端解压后 `node src/server.js`，Android 端由启动器解压到私有目录运行 |
 | Android 启动器 | `rincy-launcher-vX.Y.Z(-lite)-universal.apk` | [Rincy-launcher](https://github.com/MC2049/Rincy-launcher) 仓库，GPLv3 |
 | 桌面启动器包 | `scripts/build/` 产物 | Linux/macOS（`start.sh`）/ Windows（`start.bat`），源码 + 启动脚本，不含 node_modules |
