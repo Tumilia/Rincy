@@ -85,17 +85,26 @@ xdg-open "http://127.0.0.1:\$PORT" >/dev/null 2>&1 || open "http://127.0.0.1:\$P
 EOF
 chmod +x "$BIN_DIR/rincy-open"
 
+# 图标：安装时在线取（与 Android 启动器同源的 Rincy 圆标），取不到就不设，不影响使用
+ICON_PATH="$HOME/.local/share/icons/rincy.png"
+mkdir -p "$HOME/.local/share/icons"
+for u in "https://rincy.pages.dev/assets/logo.png" \
+         "https://gitee.com/MC2049/Rincy-Launcher/raw/main/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png"; do
+  curl -fsSL -m 20 "$u" -o "$ICON_PATH" 2>/dev/null && [ -s "$ICON_PATH" ] && break
+  rm -f "$ICON_PATH"
+done
+[ -s "$ICON_PATH" ] && ok "图标就位：$ICON_PATH" || warn "图标没取到（不影响使用，快捷方式无图标）"
+
 APP_DIR="$HOME/.local/share/applications"
 mkdir -p "$APP_DIR"
-cat > "$APP_DIR/rincy.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Rincy
-Comment=本地智能体运行器（True. Mini. Libre.）
-Exec=$BIN_DIR/rincy-open
-Terminal=false
-Categories=Network;Chat;
-EOF
+{
+  printf '[Desktop Entry]\nType=Application\nName=Rincy\n'
+  printf 'Comment=本地智能体运行器（True. Mini. Libre.）\n'
+  printf 'Exec=%s\n' "$BIN_DIR/rincy-open"
+  printf 'Terminal=false\n'
+  [ -s "$ICON_PATH" ] && printf 'Icon=%s\n' "$ICON_PATH"
+  printf 'Categories=Network;Chat;\n'
+} > "$APP_DIR/rincy.desktop"
 
 DESKTOP_DIR="$HOME/Desktop"
 command -v xdg-user-dir >/dev/null 2>&1 && DESKTOP_DIR=$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")

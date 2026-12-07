@@ -67,7 +67,15 @@ rem 点图标干的事：服务没在跑就拉起（最小化窗口），然后�
 >> "%LAUNCH%" echo timeout /t 2 /nobreak ^>nul
 >> "%LAUNCH%" echo start "" "http://127.0.0.1:%%P%%"
 
-rem 生成 .lnk：目标=启动器，窗口最小化，图标借 node.exe
+rem 图标：在线取 Rincy 圆标（与 Android 启动器同源），包一层 ICO 头给 .lnk 用
+set "ICO=%APPDIR%\rincy.ico"
+if exist "%ICO%" del "%ICO%" >nul 2>&1
+curl -fsSL -m 20 "https://rincy.pages.dev/assets/logo.png" -o "%APPDIR%\rincy.png" 2>nul
+if exist "%APPDIR%\rincy.png" powershell -NoProfile -Command "$b=[IO.File]::ReadAllBytes('%APPDIR%\rincy.png'); $m=New-Object IO.MemoryStream; $w=New-Object IO.BinaryWriter($m); $w.Write([uint16]0); $w.Write([uint16]1); $w.Write([uint16]1); $w.Write([byte]192); $w.Write([byte]192); $w.Write([byte]0); $w.Write([byte]0); $w.Write([uint16]1); $w.Write([uint16]32); $w.Write([uint32]$b.Length); $w.Write([uint32]22); $w.Write($b); $w.Flush(); [IO.File]::WriteAllBytes('%ICO%',$m.ToArray())"
+del "%APPDIR%\rincy.png" 2>nul
+if exist "%ICO%" (echo [OK] 图标就位：%ICO%) else (echo [!] 图标没取到，快捷方式借用 node 图标)
+
+rem 生成 .lnk：目标=启动器，窗口最小化，图标=Rincy 圆标（取不到就借 node.exe）
 set "PS1=%TEMP%\rincy-shortcut.ps1"
 >  "%PS1%" echo $ws = New-Object -ComObject WScript.Shell
 >> "%PS1%" echo $targets = @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'))
@@ -77,7 +85,7 @@ set "PS1=%TEMP%\rincy-shortcut.ps1"
 >> "%PS1%" echo   $s.TargetPath = '%LAUNCH%'
 >> "%PS1%" echo   $s.WorkingDirectory = '%APPDIR%'
 >> "%PS1%" echo   $s.WindowStyle = 7
->> "%PS1%" echo   if ($node) { $s.IconLocation = $node + ',0' }
+>> "%PS1%" echo   if (Test-Path '%ICO%') { $s.IconLocation = '%ICO%' } elseif ($node) { $s.IconLocation = $node + ',0' }
 >> "%PS1%" echo   $s.Save()
 >> "%PS1%" echo }
 powershell -NoProfile -ExecutionPolicy Bypass -File "%PS1%"
