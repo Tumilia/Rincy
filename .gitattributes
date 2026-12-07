@@ -3,6 +3,7 @@
 *.cmd text eol=crlf
 # shell 脚本保持 LF
 *.sh text eol=lf
-*.bat text eol=crlf
-*.cmd text eol=crlf
-*.ps1 text eol=crlf
+# .bat/.cmd/.ps1 存 CRLF 原文（raw 直链下载也安全，cmd 的 goto 在 LF 下会错位）
+*.bat -text
+*.cmd -text
+*.ps1 -text
