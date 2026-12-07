@@ -79,7 +79,11 @@ cat > "$BIN_DIR/rincy-open" <<EOF
 PORT="\${RINCY_PORT:-$PORT}"
 if ! curl -s -m 1 "http://127.0.0.1:\$PORT/api/version" >/dev/null 2>&1; then
   nohup rincy >/dev/null 2>&1 &
-  sleep 2
+  n=0
+  while [ \$n -lt 8 ]; do
+    curl -s -m 1 "http://127.0.0.1:\$PORT/api/version" >/dev/null 2>&1 && break
+    sleep 1; n=\$((n+1))
+  done
 fi
 xdg-open "http://127.0.0.1:\$PORT" >/dev/null 2>&1 || open "http://127.0.0.1:\$PORT" >/dev/null 2>&1
 EOF
