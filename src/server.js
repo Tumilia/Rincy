@@ -92,6 +92,13 @@ function buildSystemPrompt(meta, includeMemNotes) {
   if (pr.text) parts.push(pr.text);
   if (soul) parts.push('<soul>\n' + soul + '\n</soul>');
   if (rules) parts.push('<rules>\n' + rules + '\n</rules>');
+  // 世界书/知识库（world.md）：背景知识与设定，整篇注入（模板态/空白不注入）
+  try {
+    const world = config.readWorld(dir);
+    if (!config.isUntouchedWorld(world)) {
+      parts.push('<world>\n' + world + '\n</world>');
+    }
+  } catch { /* 没有世界书就跳过 */ }
   parts.push('<分寸>\n' + config.paramsBlock(meta.params) + '\n</分寸>');
   if (includeMemNotes) {
     // 孟婆关：全量历史已发，memory.md 只作补充要点（同样不叫"记忆"）
@@ -1087,7 +1094,42 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, 200, { ok: true });
       return;
     }
-    const m = p.match(/^\/api\/agents\/([^/]+)(\/(history|params|memory-warden|behavior|flags|catchphrases|files|clear|text-fields|model|reset|fork|variant|prompt))?$/);
+    // 世界书导入（带子路径，先于通用动作正则）：POST /api/agents/<id>/world/import
+    const wi = p.match(/^\/api\/agents\/([^/]+)\/world\/import$/);
+    if (wi && req.method === 'POST') {
+      const id = wi[1];
+      const meta = config.readAgent(id);
+      if (!meta) { sendJSON(res, 404, { error: L('找不到这个智能体', 'Agent not found') }); return; }
+      const dir = config.agentDir(id);
+      const q = new URL(req.url, 'http://x').searchParams;
+      const replaceMode = q.get('mode') === 'replace';
+      const busboy = Busboy({ headers: req.headers, limits: { fileSize: 10 * 1024 * 1024 } });
+      let pending = 0, done = false, imported = 0, skipped = [];
+      // append：原文在前，导入内容依次追加（带来源标记）；replace：导入的第一份直接覆盖
+      let acc = replaceMode ? '' : config.readWorld(dir);
+      const finish = () => { if (done && pending === 0) { config.writeWorld(dir, acc); sendJSON(res, 200, { ok: true, imported, skipped, size: Buffer.byteLength(acc, 'utf8') }); } };
+      busboy.on('file', (_name, file, info) => {
+        const fname = path.basename(info.filename || '');
+        // 扩展名不对：跳过但必须把流排干；pending 只在真正处理的文件上计数
+        if (!/\.(md|markdown|txt)$/i.test(fname)) { skipped.push(fname); file.resume(); return; }
+        pending++;
+        const chunks = [];
+        file.on('data', (c) => chunks.push(c));
+        file.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8').replace(/\r\n/g, '\n').trim();
+          if (text) {
+            acc += (acc.trim() ? '\n\n---\n\n' : '') + '<!-- 导入自 ' + fname + ' -->\n\n' + text;
+            imported++;
+          } else skipped.push(fname);
+          pending--; finish();
+        });
+      });
+      busboy.on('finish', () => { done = true; finish(); if (done && pending === 0 && imported === 0 && skipped.length === 0 && !res.writableEnded) sendJSON(res, 400, { error: '导入失败：没收到文件' }); });
+      busboy.on('error', () => sendJSON(res, 400, { error: '导入失败：文件格式不对' }));
+      req.pipe(busboy);
+      return;
+    }
+    const m = p.match(/^\/api\/agents\/([^/]+)(\/(history|params|memory-warden|behavior|flags|catchphrases|files|clear|text-fields|model|reset|fork|variant|prompt|world))?$/);
     if (m) {
       const id = decodeURIComponent(m[1]);
       const action = m[3] || null;
@@ -1114,6 +1156,25 @@ const server = http.createServer(async (req, res) => {
         const next = config.updateAgent(id, { memory_warden: body || {} });
         memory.rebuildMemory(config.agentDir(id), next);
         sendJSON(res, 200, { ok: true, agent: next });
+        return;
+      }
+      if (action === 'world') {
+        if (!config.readAgent(id)) { sendJSON(res, 404, { error: L('找不到这个智能体', 'Agent not found') }); return; }
+        const wdir = config.agentDir(id);
+        if (req.method === 'GET') {
+          const content = config.readWorld(wdir);
+          sendJSON(res, 200, { content, size: Buffer.byteLength(content, 'utf8'), untouched: config.isUntouchedWorld(content) });
+          return;
+        }
+        if (req.method === 'POST') {
+          let body;
+          try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
+          config.writeWorld(wdir, String(body?.content ?? ''));
+          const content = config.readWorld(wdir);
+          sendJSON(res, 200, { ok: true, content, size: Buffer.byteLength(content, 'utf8'), untouched: config.isUntouchedWorld(content) });
+          return;
+        }
+        sendJSON(res, 405, { error: L('方法不支持', 'Method not allowed') });
         return;
       }
       if (action === 'prompt') {

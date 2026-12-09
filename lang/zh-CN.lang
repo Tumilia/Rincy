@@ -329,3 +329,16 @@ prompt.custom = 自定义主提示词
 prompt.custom_ph = 留空=用上面选的预设。{{char}} = 它的名字，{{user}} = 对用户的称呼。
 prompt.post = 历史之后的补充指令
 prompt.post_ph = 放在对话记录之后、当前这句之前。{{char}} / {{user}} 同样可用。
+# ---- 世界书 / 知识库 ----
+fold.world = 世界书 / 知识库
+world.import = 导入 md / txt
+world.replace = 覆盖导入
+world.save = 保存
+world.ph = 这个世界的背景、地点、人物、历史、规则、专有名词……每次对话整篇注入。可从 .md / .txt 导入。
+world.untouched = 还没写内容——写好后每次对话自动注入
+world.injected = 每次对话注入 {size}
+world.saved = 已保存
+world.save_fail = 保存失败
+world.imported = 已导入 {n} 个文件
+world.skipped = ，跳过：{names}（只认 .md / .txt）
+world.import_fail = 导入失败

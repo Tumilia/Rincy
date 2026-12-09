@@ -329,3 +329,16 @@ prompt.custom = Custom main prompt
 prompt.custom_ph = Leave empty to use the preset above. {{char}} = its name, {{user}} = how it addresses you.
 prompt.post = Post-history instructions
 prompt.post_ph = Placed after the chat history, before the current message. {{char}} / {{user}} work here too.
+# ---- World book / knowledge base ----
+fold.world = World book
+world.import = Import md / txt
+world.replace = Replace on import
+world.save = Save
+world.ph = Background, places, people, history, rules, lore of this world... injected in full every chat. Import from .md / .txt.
+world.untouched = Nothing written yet — it is injected automatically once you write something
+world.injected = Injected every chat ({size})
+world.saved = Saved
+world.save_fail = Save failed
+world.imported = Imported {n} file(s)
+world.skipped = , skipped: {names} (only .md / .txt)
+world.import_fail = Import failed

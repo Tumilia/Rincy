@@ -243,6 +243,7 @@ async function selectAgent(id) {
   renderTextFields(agent);
   renderCatchphrases(agent.catchphrases || []);
   renderAgentModel();
+  await loadWorld();
   await loadHistory();
 }
 
@@ -1660,6 +1661,55 @@ function bindChatActions() {
   });
 }
 
+// ---------- 世界书 / 知识库（world.md：整篇注入的背景知识，支持导入 md/txt） ----------
+function fmtWorldSize(n) { return n >= 1024 ? (n / 1024).toFixed(1) + ' KB' : n + ' B'; }
+function showWorldHint(msg) {
+  const el = $('#world-hint');
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(showWorldHint._t);
+  showWorldHint._t = setTimeout(() => { el.hidden = true; }, 4000);
+}
+async function loadWorld() {
+  if (!state.currentId) return;
+  try {
+    const { content, size, untouched } = await api(`/api/agents/${encodeURIComponent(state.currentId)}/world`);
+    $('#ta-world').value = content || '';
+    $('#world-size').textContent = untouched
+      ? t('world.untouched')
+      : t('world.injected', { size: fmtWorldSize(size) });
+  } catch { /* 静默：没有就当空 */ }
+}
+function bindWorld() {
+  $('#btn-world-save').addEventListener('click', async () => {
+    if (!state.currentId) { alert(t('chat.no_agent')); return; }
+    try {
+      const r = await api(`/api/agents/${encodeURIComponent(state.currentId)}/world`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: $('#ta-world').value }),
+      });
+      $('#world-size').textContent = r.untouched ? t('world.untouched') : t('world.injected', { size: fmtWorldSize(r.size) });
+      showWorldHint(t('world.saved'));
+    } catch (e) { showWorldHint(t('world.save_fail') + '：' + e.message); }
+  });
+  $('#btn-world-import').addEventListener('click', () => $('#file-world').click());
+  $('#file-world').addEventListener('change', async () => {
+    const files = [...$('#file-world').files];
+    $('#file-world').value = '';
+    if (!files.length || !state.currentId) return;
+    const fd = new FormData();
+    for (const f of files) fd.append('files', f);
+    try {
+      const r = await api(`/api/agents/${encodeURIComponent(state.currentId)}/world/import` + ($('#cb-world-replace').checked ? '?mode=replace' : ''), {
+        method: 'POST', body: fd,
+      });
+      await loadWorld();
+      showWorldHint(t('world.imported', { n: r.imported }) + (r.skipped.length ? t('world.skipped', { names: r.skipped.join(', ') }) : ''));
+    } catch (e) { showWorldHint(t('world.import_fail') + '：' + e.message); }
+  });
+}
+
 // ---------- 清除记忆（对当前选中的智能体生效，所有智能体都可用） ----------
 function bindClearMemory() {
   $('#btn-clear-memory').addEventListener('click', async () => {
@@ -2224,6 +2274,7 @@ async function init() {
   bindTextFields();
   await loadPromptPresets();
   bindClearMemory();
+  bindWorld();
   bindChatActions();
   bindResetMetasoul();
   bindForkAgent();

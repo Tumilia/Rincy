@@ -250,6 +250,35 @@ function writeAgentFiles(meta) {
   fs.writeFileSync(path.join(dir, 'agent.json'), JSON.stringify(meta, null, 2), 'utf8');
 }
 
+// WORLD.md —— 世界书 / 知识库（用户自持内容，程序永不重写）。
+// 整篇 Markdown，每次对话作为背景注入；模板态（没动过）不注入。
+const WORLD_TEMPLATE = [
+  '# WORLD.md - 世界书 / 知识库',
+  '',
+  '<!-- 这里写这个世界的设定与知识：背景、地点、人物、历史、规则、专有名词…… -->',
+  '<!-- 每次对话整篇注入给模型，用 Markdown 分节，一节一个主题。 -->',
+  '<!-- 也可以直接导入 .md / .txt 文件（调试面板 → 世界书 → 导入）。 -->',
+  '',
+  '## 世界观',
+  '',
+  '（这个世界的背景、时代、基本规则……）',
+  '',
+].join('\n');
+
+function worldFile(dir) { return path.join(dir, 'world.md'); }
+function readWorld(dir) {
+  try { return fs.readFileSync(worldFile(dir), 'utf8'); } catch { return ''; }
+}
+function writeWorld(dir, content) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(worldFile(dir), String(content ?? ''), 'utf8');
+}
+// 提示词用：空白或仍是出厂模板 → 视为没写，不注入
+function isUntouchedWorld(content) {
+  const t = String(content || '').trim();
+  return !t || t === WORLD_TEMPLATE.trim();
+}
+
 function createAgent({ name, description }) {
   if (!name || !String(name).trim()) throw new Error('智能体的名字不能为空');
   const now = new Date();
@@ -281,6 +310,7 @@ function createAgent({ name, description }) {
     post_prompt: '',
   };
   writeAgentFiles(meta);
+  writeWorld(path.join(AGENTS_DIR, id), WORLD_TEMPLATE); // 只在建档时生成，之后完全归用户
   fs.mkdirSync(path.join(AGENTS_DIR, id, 'history'), { recursive: true });
   return meta;
 }
@@ -725,6 +755,7 @@ async function importAgents(tarBuffer) {
 }
 
 module.exports = { capturePersona, logPersonaChanges, PERSONA_FILES, migrateLegacyPrompts,
+  WORLD_TEMPLATE, worldFile, readWorld, writeWorld, isUntouchedWorld,
   PARAM_DEFS, clampParams, paramsBlock,
   createAgent, readAgent, updateAgent, listAgents, deleteAgent, agentDir, exportAgents, importAgents,
   renderSoul, renderAgentsMd, renderIdentity,

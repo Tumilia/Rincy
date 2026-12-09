@@ -220,6 +220,26 @@
         </div>
       </details>
 
+      <!-- 世界书（默认折叠） -->
+      <details class="fold">
+        <summary data-i18n="fold.world">世界书 / 知识库</summary>
+        <div class="fold-inner">
+          <div class="field">
+            <div class="btn-row">
+              <input type="file" id="file-world" accept=".md,.markdown,.txt" multiple hidden>
+              <button class="pill-btn ghost" id="btn-world-import" data-i18n="world.import">导入 md / txt</button>
+              <label class="switch-row"><input type="checkbox" id="cb-world-replace"> <span data-i18n="world.replace">覆盖导入</span></label>
+              <button class="pill-btn ghost" id="btn-world-save" data-i18n="world.save">保存</button>
+            </div>
+            <span class="field-tip" id="world-size"></span>
+          </div>
+          <div class="field">
+            <textarea id="ta-world" rows="12" data-i18n-ph="world.ph" placeholder="这个世界的背景、地点、人物、规则、专有名词……每次对话整篇注入。"></textarea>
+            <span class="saved-hint" id="world-hint" aria-live="polite"></span>
+          </div>
+        </div>
+      </details>
+
       <!-- 身份（默认折叠） -->
       <details class="fold">
         <summary data-i18n="fold.identity">身份</summary>
