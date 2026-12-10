@@ -279,6 +279,25 @@ function isUntouchedWorld(content) {
   return !t || t === WORLD_TEMPLATE.trim();
 }
 
+// 词元用量（usage.json）：每次模型调用累计（未缓存输入 / 缓存输入 / 输出 / 次数），仅作展示
+function usageFile(dir) { return path.join(dir, 'usage.json'); }
+function readUsage(dir) {
+  try {
+    const u = JSON.parse(fs.readFileSync(usageFile(dir), 'utf8'));
+    return { uncached: Number(u.uncached) || 0, cached: Number(u.cached) || 0, output: Number(u.output) || 0, requests: Number(u.requests) || 0 };
+  } catch { return { uncached: 0, cached: 0, output: 0, requests: 0 }; }
+}
+function addUsage(dir, u) {
+  const cur = readUsage(dir);
+  cur.uncached += Math.max(0, Number(u.uncached) || 0);
+  cur.cached += Math.max(0, Number(u.cached) || 0);
+  cur.output += Math.max(0, Number(u.output) || 0);
+  cur.requests += 1;
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(usageFile(dir), JSON.stringify(cur, null, 2), 'utf8');
+  return cur;
+}
+
 function createAgent({ name, description }) {
   if (!name || !String(name).trim()) throw new Error('智能体的名字不能为空');
   const now = new Date();
@@ -756,6 +775,7 @@ async function importAgents(tarBuffer) {
 
 module.exports = { capturePersona, logPersonaChanges, PERSONA_FILES, migrateLegacyPrompts,
   WORLD_TEMPLATE, worldFile, readWorld, writeWorld, isUntouchedWorld,
+  readUsage, addUsage,
   PARAM_DEFS, clampParams, paramsBlock,
   createAgent, readAgent, updateAgent, listAgents, deleteAgent, agentDir, exportAgents, importAgents,
   renderSoul, renderAgentsMd, renderIdentity,

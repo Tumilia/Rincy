@@ -42,6 +42,7 @@ const OFF_FIELDS_CANDIDATES = [
 ];
 const OFF_FIELD_NAMES = ['reasoning_effort', 'thinking', 'enable_thinking', 'reasoning'];
 const offProfileCache = new Map(); // 端点+模型 → 命中的候选序号（-1 = 该端点不认任何关思考字段）
+const usageCache = new Map();      // 端点+模型 → false = 该端点不认 stream_options，别再发（true/缺失 = 可以发）
 
 // 从 400 报错正文里认出"端点不认的参数名"。
 // 认出的名字必须确实是我们发过的字段，否则按普通失败处理（别把参数乱剥）。
@@ -53,14 +54,14 @@ function namedUnsupportedParams(detail, body) {
   const names = new Set();
   for (const m of text.matchAll(/[`'"]([a-zA-Z_][a-zA-Z0-9_]{1,40})[`'"]/g)) names.add(m[1]);
   // 裸名（OpenAI 风格："Unrecognized request argument supplied: thinking"）只认我们自己管的字段
-  for (const k of OFF_FIELD_NAMES.concat(['tools', 'tool_choice'])) {
+  for (const k of OFF_FIELD_NAMES.concat(['tools', 'tool_choice', 'stream_options'])) {
     if (k in body && new RegExp('(?<![a-zA-Z0-9_])' + k + '(?![a-zA-Z0-9_])').test(text)) names.add(k);
   }
   return [...names].filter((n) => n in body);
 }
 
 // 发起流式聊天。onDelta(text) 逐段回调正式回答；onThought(text) 回调思考过程（reasoning 模型）。返回完整回复文本。
-async function chatStream({ modelConf, messages, params, onDelta, onThought, onToolCalls, onToolsDisabled, signal, think = true, tools = null }) {
+async function chatStream({ modelConf, messages, params, onDelta, onThought, onToolCalls, onToolsDisabled, onUsage, signal, think = true, tools = null }) {
   const mc = modelConf || {};
   const provider = mc.provider === 'local' ? 'local' : 'cloud';
   const baseUrl = String(mc.baseUrl || '').replace(/\/+$/, '');
@@ -86,7 +87,11 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, onT
     frequency_penalty: params.frequency_penalty,
     // 工具调用：给了就带上（标准 OpenAI function calling）。端点不认会被剥掉重发（见下）。
     ...(tools && tools.length ? { tools, tool_choice: 'auto' } : {}),
+    // 词元用量：端点认 stream_options.include_usage 才会在流尾回 usage 一帧。
+    // 严格端点会 400 点名 → 剥掉并按端点记住（usageCache），后续不再发。
   };
+  const usageCacheKey = endpointOf(baseUrl) + '|' + model;
+  if (usageCache.get(usageCacheKey) !== false) body.stream_options = { include_usage: true };
 
   // 关思考：按端点族选字段族（见 OFF_FIELDS_CANDIDATES 注释）。命中过的端点直接复用。
   const offCacheKey = endpointOf(baseUrl) + '|' + model;
@@ -169,6 +174,7 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, onT
       }
       const droppedTools = 'tools' in body && named.includes('tools');
       for (const n of named) delete body[n];
+      if (named.includes('stream_options')) usageCache.set(usageCacheKey, false);
       // 端点不认 tools → 交给上层改用「代码块协议」重跑这一轮（别让整个聊天瘫掉）
       if (droppedTools) {
         clearTimeout(overallTimer);
@@ -223,6 +229,7 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, onT
   let buffer = '';
   let full = '',
     thought = '';
+  let lastUsage = null; // 流尾 usage 帧（prompt/completion tokens 及缓存命中明细）
   // ---- 思考标签剥离（流式状态机） ----
   // 有的模型不走 delta.reasoning_content，而是把思考混在 content 里输出
   // （think 标签那套约定；enable_thinking 也压不住）。这里把标签内外的内容分开：
@@ -337,6 +344,7 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, onT
         try {
           const json = JSON.parse(payload);
           const delta = json.choices?.[0]?.delta || {};
+          if (json.usage) lastUsage = json.usage; // OpenAI 系：流尾单独一帧（choices 空数组）带 usage；有的端点每帧都带（取最后一帧即可）
           if (delta.content) feedContent(delta.content);
           if (delta.reasoning_content) {
             thought += delta.reasoning_content;
@@ -375,6 +383,19 @@ async function chatStream({ modelConf, messages, params, onDelta, onThought, onT
   // （模型只是在调工具、还没正式作答时不算——那一轮由上层接着跑）
   if (!full && thought && !toolFired) {
     throw new Error('这次没生成正式回答（模型把思考用足了额度）。试试在右边把「回答长度」调大一点。');
+  }
+  // 词元用量回调：兼容 OpenAI（prompt_tokens_details.cached_tokens）与
+  // DeepSeek 原生（prompt_cache_hit_tokens / prompt_cache_miss_tokens）两种形状。
+  // 拿不到 usage（端点不支持/没回）就静默跳过——用量提示是增强，不是承诺。
+  if (onUsage && lastUsage) {
+    const p = Number(lastUsage.prompt_tokens) || 0;
+    const cached = Number((lastUsage.prompt_tokens_details && lastUsage.prompt_tokens_details.cached_tokens)
+      ?? lastUsage.prompt_cache_hit_tokens) || 0;
+    const uncached = Number(lastUsage.prompt_cache_miss_tokens) || Math.max(p - cached, 0);
+    const output = Number(lastUsage.completion_tokens) || 0;
+    if (p > 0 || output > 0) {
+      try { onUsage({ uncached, cached, output }); } catch { /* 用量统计失败绝不影响聊天 */ }
+    }
   }
   return full;
 }

@@ -342,3 +342,9 @@ world.save_fail = 保存失败
 world.imported = 已导入 {n} 个文件
 world.skipped = ，跳过：{names}（只认 .md / .txt）
 world.import_fail = 导入失败
+# ---- 词元用量 ----
+usage.total = Token usage
+usage.hit = Cache hit
+usage.uncached = Uncached input
+usage.cached = Cached input
+usage.output = Output

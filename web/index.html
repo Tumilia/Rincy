@@ -46,6 +46,16 @@
     <div class="quick-toggles" id="quick-toggles">
       <button class="qt-chip" id="qt-think" data-i18n="chat.quick_think">🧠 深度思考</button>
       <button class="qt-chip" id="qt-web" data-i18n="chat.quick_web">🌐 联网搜索</button>
+      <div class="usage-wrap">
+        <button class="qt-chip" id="usage-pill" title="Token usage">Σ 0 tok</button>
+        <div class="usage-pop" id="usage-pop" hidden>
+          <div class="u-row"><span data-i18n="usage.total">Token usage</span><b id="u-total">—</b></div>
+          <div class="u-row"><span data-i18n="usage.hit">Cache hit</span><b id="u-hit">—</b></div>
+          <div class="u-row"><span data-i18n="usage.uncached">Uncached input</span><b id="u-unc">—</b></div>
+          <div class="u-row"><span data-i18n="usage.cached">Cached input</span><b id="u-cac">—</b></div>
+          <div class="u-row"><span data-i18n="usage.output">Output</span><b id="u-out">—</b></div>
+        </div>
+      </div>
     </div>
   </section>
 

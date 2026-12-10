@@ -245,6 +245,7 @@ async function selectAgent(id) {
   renderAgentModel();
   await loadWorld();
   await loadHistory();
+  loadUsage();
 }
 
 // ---------- 滑块 + 编辑框双向绑定（改动实时生效，不点保存） ----------
@@ -1710,6 +1711,35 @@ function bindWorld() {
   });
 }
 
+// ---------- 词元用量（usage.json 累计：芯片显示总量，点击展开明细） ----------
+function fmtFullTok(n) { return Number(n || 0).toLocaleString('en-US') + ' tok'; }
+function fmtCompactTok(n) {
+  n = Number(n) || 0;
+  if (n >= 1e9) return (n / 1e9).toFixed(1) + 'G';
+  if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+  return String(n);
+}
+async function loadUsage() {
+  if (!state.currentId) return;
+  try {
+    const u = await api(`/api/agents/${encodeURIComponent(state.currentId)}/usage`);
+    const pill = $('#usage-pill');
+    pill.textContent = 'Σ ' + fmtCompactTok(u.total) + ' tok';
+    pill.title = t('usage.total') + '：' + fmtFullTok(u.total);
+    $('#u-total').textContent = fmtFullTok(u.total);
+    $('#u-hit').textContent = (u.hit === null || u.hit === undefined) ? '—' : u.hit + '%';
+    $('#u-unc').textContent = fmtFullTok(u.uncached);
+    $('#u-cac').textContent = fmtFullTok(u.cached);
+    $('#u-out').textContent = fmtFullTok(u.output);
+  } catch { /* 没有就保持占位 */ }
+}
+function bindUsage() {
+  const pill = $('#usage-pill'), pop = $('#usage-pop');
+  pill.addEventListener('click', (e) => { e.stopPropagation(); pop.hidden = !pop.hidden; });
+  document.addEventListener('click', (e) => { if (!pop.hidden && !pop.contains(e.target)) pop.hidden = true; });
+}
+
 // ---------- 清除记忆（对当前选中的智能体生效，所有智能体都可用） ----------
 function bindClearMemory() {
   $('#btn-clear-memory').addEventListener('click', async () => {
@@ -1734,6 +1764,7 @@ function refreshChatUiState() {
 
 async function loadHistory() {
   if (!state.currentId) return;
+  loadUsage(); // 聊天有进出就顺带刷新用量（fire-and-forget）
   // 该智能体若正在流式回复，先把直播气泡从 DOM 摘下（渲染完历史再接回去，内容继续直播）
   const rec = streams.get(state.currentId);
   const liveBubble = (rec && !rec.finished && rec.aiBubble) ? rec.aiBubble.div : null;
@@ -2275,6 +2306,7 @@ async function init() {
   await loadPromptPresets();
   bindClearMemory();
   bindWorld();
+  bindUsage();
   bindChatActions();
   bindResetMetasoul();
   bindForkAgent();

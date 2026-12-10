@@ -342,3 +342,9 @@ world.save_fail = Save failed
 world.imported = Imported {n} file(s)
 world.skipped = , skipped: {names} (only .md / .txt)
 world.import_fail = Import failed
+# ---- Token usage ----
+usage.total = Token usage
+usage.hit = Cache hit
+usage.uncached = Uncached input
+usage.cached = Cached input
+usage.output = Output

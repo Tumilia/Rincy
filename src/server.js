@@ -370,6 +370,7 @@ async function handleChat(req, res) {
           think: thinkOn,
           tools: roundTools,
           signal: upstreamAbort.signal,
+          onUsage: (u) => { try { config.addUsage(dir, u); } catch { /* 用量统计失败绝不影响聊天 */ } },
           onDelta: (d) => {
             roundBuf += d;
             send('delta', { text: d });
@@ -1129,7 +1130,7 @@ const server = http.createServer(async (req, res) => {
       req.pipe(busboy);
       return;
     }
-    const m = p.match(/^\/api\/agents\/([^/]+)(\/(history|params|memory-warden|behavior|flags|catchphrases|files|clear|text-fields|model|reset|fork|variant|prompt|world))?$/);
+    const m = p.match(/^\/api\/agents\/([^/]+)(\/(history|params|memory-warden|behavior|flags|catchphrases|files|clear|text-fields|model|reset|fork|variant|prompt|world|usage))?$/);
     if (m) {
       const id = decodeURIComponent(m[1]);
       const action = m[3] || null;
@@ -1156,6 +1157,14 @@ const server = http.createServer(async (req, res) => {
         const next = config.updateAgent(id, { memory_warden: body || {} });
         memory.rebuildMemory(config.agentDir(id), next);
         sendJSON(res, 200, { ok: true, agent: next });
+        return;
+      }
+      if (action === 'usage') {
+        if (!config.readAgent(id)) { sendJSON(res, 404, { error: L('找不到这个智能体', 'Agent not found') }); return; }
+        const u = config.readUsage(config.agentDir(id));
+        const total = u.uncached + u.cached + u.output;
+        const hit = (u.cached + u.uncached) > 0 ? Math.round(u.cached / (u.cached + u.uncached) * 100) : null;
+        sendJSON(res, 200, { ...u, total, hit });
         return;
       }
       if (action === 'world') {
