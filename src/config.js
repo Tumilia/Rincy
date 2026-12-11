@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const metasoul = require('./metasoul');
 const memory = require('./memory');
+const { L: tL } = require('./locale');
 
 // 数据目录：可用 RINCY_DATA_DIR 指定（Android 启动器借此把数据放在私有 home 下，重置运行环境不丢）。
 // 未指定时：包旁有 data/（git clone / 已用过的 payload）就接着用；
@@ -699,7 +700,7 @@ function logPersonaChanges(meta, before, after, actor) {
     try {
       fs.mkdirSync(path.join(dir, 'history'), { recursive: true });
       fs.appendFileSync(path.join(dir, 'history', 'changes.md'), entry, 'utf8');
-    } catch (e) { console.error('[config] 轨迹写入失败（不影响修改）：', e.message); }
+    } catch (e) { console.error(tL('[config] 轨迹写入失败（不影响修改）：', '[config] Trace write failed (change unaffected):'), e.message); }
   }
 }
 

@@ -11,6 +11,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { L: tL } = require('./locale');
 
 // 遗忘速度 → 中期记忆层的保留倍数（相对近期轮数）：
 //   较快 = 忘得快 = 中期层薄（1 倍）；标准 = 2 倍；较慢 = 忘得慢 = 中期层厚（3 倍）
@@ -94,7 +95,7 @@ function saveArchive(agentDir, archive) {
     fs.mkdirSync(path.dirname(historyFile(agentDir)), { recursive: true });
     fs.writeFileSync(historyFile(agentDir), JSON.stringify(archive, null, 1), 'utf8');
   } catch (e) {
-    console.error('[memory] 存档写入失败（不影响回复）：', e.message);
+    console.error(tL('[memory] 存档写入失败（不影响回复）：', '[memory] Archive write failed (reply unaffected):'), e.message);
   }
 }
 
@@ -127,7 +128,7 @@ function appendHistory(agentDir, who, text, thought, carryVersions) {
     archive.entries.push(entry);
     saveArchive(agentDir, archive);
   } catch (e) {
-    console.error('[memory] 存档写入失败（不影响回复）：', e.message);
+    console.error(tL('[memory] 存档写入失败（不影响回复）：', '[memory] Archive write failed (reply unaffected):'), e.message);
   }
 }
 
@@ -168,7 +169,7 @@ function writeHistory(agentDir, entries) {
     }
     fs.writeFileSync(historyFile(agentDir), md, 'utf8');
   } catch (e) {
-    console.error('[memory] 存档回写失败（不影响回复）：', e.message);
+    console.error(tL('[memory] 存档回写失败（不影响回复）：', '[memory] Archive rewrite failed (reply unaffected):'), e.message);
   }
 }
 
@@ -203,7 +204,7 @@ function popLastAI(agentDir) {
     saveArchive(agentDir, archive);
     return entry;
   } catch (e) {
-    console.error('[memory] 裁剪失败（不影响回复）：', e.message);
+    console.error(tL('[memory] 裁剪失败（不影响回复）：', '[memory] Trim failed (reply unaffected):'), e.message);
     return null;
   }
 }
@@ -230,7 +231,7 @@ function popUserAndAfter(agentDir) {
     archive.entries = entries.slice(0, cut);
     saveArchive(agentDir, archive);
   } catch (e) {
-    console.error('[memory] 裁剪失败（不影响回复）：', e.message);
+    console.error(tL('[memory] 裁剪失败（不影响回复）：', '[memory] Trim failed (reply unaffected):'), e.message);
   }
 }
 
@@ -304,7 +305,7 @@ async function updateMidSummary(agentDir, meta, modelConf, adapter) {
       text: clip(cache.text ? cache.text + '\n' + text : text, 1600),
     }, null, 2), 'utf8');
   } catch (e) {
-    console.error('[memory] 中期摘要生成失败（静默降级）：', e.message);
+    console.error(tL('[memory] 中期摘要生成失败（静默降级）：', '[memory] Mid-term summary failed (silent fallback):'), e.message);
   }
 }
 
@@ -368,7 +369,7 @@ function rebuildMemory(agentDir, meta, opts = {}) {
     fs.mkdirSync(agentDir, { recursive: true });
     fs.writeFileSync(path.join(agentDir, 'memory.md'), md, 'utf8');
   } catch (e) {
-    console.error('[memory] memory.md 写入失败（不影响回复）：', e.message);
+    console.error(tL('[memory] memory.md 写入失败（不影响回复）：', '[memory] memory.md write failed (reply unaffected):'), e.message);
   }
   return md;
 }
@@ -391,7 +392,7 @@ function clearHistory(agentDir, meta) {
       try { fs.rmSync(f, { force: true }); } catch { /* 忽略 */ }
     }
   } catch (e) {
-    console.error('[memory] 清空存档失败：', e.message);
+    console.error(tL('[memory] 清空存档失败：', '[memory] Clearing the archive failed:'), e.message);
   }
   rebuildMemory(agentDir, meta);
 }

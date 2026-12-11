@@ -17,6 +17,8 @@ const metasoul = require('./metasoul');
 const backup = require('./backup');
 const websearch = require('./websearch');
 const sudo = require('./sudo');
+const { L: tL } = require('./locale');   // 终端文案：跟随系统语言
+const browser = require('./browser');
 const tools = require('./tools');
 
 const PORT = Number(process.env.RINCY_PORT || 3000);
@@ -1504,7 +1506,7 @@ const server = http.createServer(async (req, res) => {
   } catch (e) {
     // 纪律：这里的 catch 是最后防线，绝不能让进程死掉——
     // SSE 已开头就往流里发 error 事件并收尾；没开头才回 500 JSON。
-    console.error('[server] 请求处理失败：', e);
+    console.error(tL('[server] 请求处理失败：', '[server] Request handling failed:'), e);
     if (res.headersSent) {
       try { res.write(`event: error\ndata: ${JSON.stringify({ message: '服务器出了点问题：' + e.message })}\n\n`); } catch { /* 连接已断 */ }
       try { res.end(); } catch { /* 连接已断 */ }
@@ -1534,13 +1536,13 @@ const server = http.createServer(async (req, res) => {
     const tmp = cur + '.writing';
     fs.writeFileSync(tmp, buf);
     fs.renameSync(tmp, cur);
-    console.log('[autosave] 智能体快照已更新（' + agentsList.length + ' 个）');
-  } catch (e) { console.error('[autosave] 快照失败（不阻塞启动）：', e.message); }
+    console.log(tL('[autosave] 智能体快照已更新（' + agentsList.length + ' 个）', '[autosave] Agent snapshot updated (' + agentsList.length + ' agents)'));
+  } catch (e) { console.error(tL('[autosave] 快照失败（不阻塞启动）：', '[autosave] Snapshot failed (startup not blocked):'), e.message); }
 })();
 
 // 一次性清理：老版本渲染进 SOUL.md 的"## 边界"（自带的边界/安全提示）。
 // 边界改由用户自己写（taboo / extra_requirements 仍可编辑），机器写的那段删掉。
-try { const n = config.migrateLegacyPrompts(); if (n) console.log(`[prompt] 已清理 ${n} 个旧人设里的自带边界段`); } catch (e) { /* 尽力而为 */ }
+try { const n = config.migrateLegacyPrompts(); if (n) console.log(tL(`[prompt] 已清理 ${n} 个旧人设里的自带边界段`, `[prompt] Cleaned ${n} legacy built-in boundary section(s) from personas`)); } catch (e) { /* 尽力而为 */ }
 
 // 一次性清理：午夜/樱花自 1.6.0 起是内置颜色集，不再以 CSS 主题形式存在。
 // 老设备升级后 themes/ 里可能还残留这两个文件，会把颜色集和 CSS 主题搞混。
@@ -1548,8 +1550,32 @@ for (const stale of ['midnight.css', 'sakura.css']) {
   try { fs.rmSync(path.join(__dirname, '..', 'themes', stale), { force: true }); } catch { /* 尽力而为 */ }
 }
 
+// 端口起不来时给人话提示，而不是让异常被上面的兜底吞掉、服务却没在监听
+server.on('error', (e) => {
+  const code = e && e.code;
+  if (code === 'EACCES') {
+    console.error(tL(`端口 ${PORT} 绑定失败：普通用户不能占用 80/443 这类特权端口。`,
+      `Cannot bind port ${PORT}: regular users cannot take privileged ports such as 80/443.`));
+    console.error(tL(`换个普通端口就行：rincy -p 3000（Termux 上也可先提权：su -c "rincy -p ${PORT}"）。`,
+      `Just use a normal port: rincy -p 3000 (on Termux you can also elevate first: su -c "rincy -p ${PORT}").`));
+  } else if (code === 'EADDRINUSE') {
+    console.error(tL(`端口 ${PORT} 已被占用。换一个：rincy -p 3001。`,
+      `Port ${PORT} is already in use. Pick another one: rincy -p 3001.`));
+  } else {
+    console.error(tL(`服务启动失败：`, `Failed to start the server:`), e);
+  }
+  process.exit(1);
+});
+
 server.listen(PORT, () => {
-  console.log(`Rincy 已启动：http://127.0.0.1:${PORT}`);
+  const url = `http://127.0.0.1:${PORT}`;
+  console.log(tL(`Rincy 已启动：${url}`, `Rincy is running: ${url}`));
+  // 启动后自动开浏览器（RINY_OPEN=1 时；--no-open 可关掉）
+  if (process.env.RINCY_OPEN === '1') {
+    const how = browser.openUrl(url);
+    if (how) console.log(tL(`已用 ${how} 打开浏览器。`, `Opened in the browser via ${how}.`));
+    else console.log(tL(`浏览器没自动打开，请手动访问：${url}`, `Could not open the browser automatically — please visit: ${url}`));
+  }
 });
 
 // ---------- 进程级保命（聊天应用的纪律：任何情况都不许整个服务死掉） ----------
@@ -1557,10 +1583,10 @@ server.listen(PORT, () => {
 // 会触发流上的 error 事件——它不在任何 try/catch 的调用栈里，直接杀死进程。
 // 设备上实测：服务反复崩溃-复活，用户点发送正好撞上死窗口，全部失败。
 process.on('uncaughtException', (e) => {
-  console.error('[server] 未捕获异常（已吞掉，服务继续）：', e);
+  console.error(tL('[server] 未捕获异常（已吞掉，服务继续）：', '[server] Uncaught exception (swallowed, service continues):'), e);
 });
 process.on('unhandledRejection', (e) => {
-  console.error('[server] 未处理的 Promise 拒绝（已吞掉，服务继续）：', e);
+  console.error(tL('[server] 未处理的 Promise 拒绝（已吞掉，服务继续）：', '[server] Unhandled promise rejection (swallowed, service continues):'), e);
 });
 server.on('clientError', (err, socket) => {
   try { socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'); } catch { socket.destroy(); }
