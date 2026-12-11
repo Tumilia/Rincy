@@ -16,6 +16,7 @@ const i18n = require('./i18n');
 const metasoul = require('./metasoul');
 const backup = require('./backup');
 const websearch = require('./websearch');
+const sudo = require('./sudo');
 const tools = require('./tools');
 
 const PORT = Number(process.env.RINCY_PORT || 3000);
@@ -88,7 +89,7 @@ function buildSystemPrompt(meta, includeMemNotes) {
   // 主提示词走插槽（prompts.js）：预设或用户自定义，措辞由用户说了算。
   // 人设/规则不裸注入：裸注入时模型把它当"外部资料"，会照实说出
   // "根据 SOUL.md 我应该……"（1.10.1 实测）。所以用主提示词把它们认成"你本人"。
-  const pr = prompts.resolve(meta);
+  const pr = prompts.resolve(meta, isEn() ? 'en-US' : 'zh-CN');
   if (pr.text) parts.push(pr.text);
   if (soul) parts.push('<soul>\n' + soul + '\n</soul>');
   if (rules) parts.push('<rules>\n' + rules + '\n</rules>');
@@ -192,7 +193,7 @@ function buildMessages(meta, text) {
   } catch { /* 无归档 */ }
   // 历史之后的补充指令（post prompt）：长对话末尾用来压住人设/纠偏，
   // 位置跟 SillyTavern 的 post-history 指令一致——放在历史之后、当前这句之前。
-  const prPost = prompts.resolve(meta).post;
+  const prPost = prompts.resolve(meta, isEn() ? 'en-US' : 'zh-CN').post;
   if (prPost) messages.push({ role: 'system', content: prPost });
   messages.push({ role: 'user', content: text });
   return messages;
@@ -210,6 +211,11 @@ async function handleChat(req, res) {
   let text = String(body?.message || '').trim();
   const dir = config.agentDir(meta.id);
   const isSoul = metasoul.isMetasoul(meta);
+  // sudo（元灵权限）三级：deny 禁止（默认）/ ask 询问（先问用户）/ allow 允许（同元灵）。
+  // 模型兜底（没选模型时用模型库第一个）不在此列——那是元灵的基础设施特权，不随 sudo 下放。
+  const sudoLevel = sudo.levelOf(meta, isSoul);
+  const hasSudo = sudoLevel !== 'deny'; // 有协议与工具
+  const autoApply = sudoLevel === 'allow'; // 落盘不问用户
 
   const continuing = !!body?.continue; // 续写：从断点接着说（主动/被动中断后的断点都在服务端）
   let bpFull = '', bpThought = '';
@@ -250,9 +256,10 @@ async function handleChat(req, res) {
     messages.push({ role: 'assistant', content: bpFull });
     messages.push({ role: 'user', content: L('继续：从你刚才停下的地方接着说，不要重复已经说过的内容。', 'Continue from where you stopped. Do not repeat what you already said.') });
   }
-  // 元灵：system prompt 末尾追加所有其它智能体的内容快照 + 写回协议
-  if (isSoul) {
+  // 元灵（或 sudo 智能体）：system prompt 末尾追加所有其它智能体的内容快照 + 写回协议
+  if (hasSudo) {
     messages[0].content += '\n\n' + metasoul.buildSnapshot(config, isEn()) + '\n\n' + metasoul.protocolBlock(isEn());
+    if (sudoLevel === 'ask') messages[0].content += '\n\n' + sudoAskNote(isEn());
   }
   const params = config.clampParams(meta.params);
 
@@ -308,7 +315,7 @@ async function handleChat(req, res) {
   const MAX_TOOL_ROUNDS = 5;   // 一次回答最多跑 5 轮工具，防模型反复调用打转
   // 可用工具：元灵管智能体/主题；联网搜索对所有智能体开放（开了联网开关才有）
   const activeTools = [];
-  if (isSoul) activeTools.push(...tools.manageTools(isEn()));
+  if (hasSudo) activeTools.push(...tools.manageTools(isEn()));
   if (searchEngine) activeTools.push(...tools.searchTools(isEn()));
 
   // SSE 心跳：每 15 秒发一行注释，防 WebView/代理把安静的长连接掐掉
@@ -352,8 +359,9 @@ async function handleChat(req, res) {
         if (searchEngine) {
           roundMessages[0] = { ...roundMessages[0], content: roundMessages[0].content + '\n\n' + websearch.protocolBlock(isEn()) };
         }
-        if (isSoul) {
+        if (hasSudo) {
           roundMessages[0] = { ...roundMessages[0], content: roundMessages[0].content + '\n\n' + metasoul.protocolBlock(isEn()) };
+          if (sudoLevel === 'ask') roundMessages[0] = { ...roundMessages[0], content: roundMessages[0].content + '\n\n' + sudoAskNote(isEn()) };
         }
       }
       roundMessages.push(...extraMsgs);
@@ -393,26 +401,45 @@ async function handleChat(req, res) {
         throw e;
       }
 
-      // 元灵：回复里的 ```metasoul 写回块在此落盘；用户只看到块外的正文（每轮都处理）
+      // 元灵（或 sudo 智能体）：回复里的 ```metasoul 写回块在此落盘；用户只看到块外的正文（每轮都处理）
       applied = [];
-      if (isSoul) {
+      if (hasSudo) {
         const parsed = metasoul.parseWrites(roundFull);
-        const r = metasoul.applyOps(parsed.ops, config, meta.name, isEn());
-        applied = r.applied;
-        // 坏块（JSON 解析失败/结构不认识）不能静默吞掉——否则元灵口头说"做好了"
-        // 而什么都没发生，用户对着设置页一头雾水。把计数并进 errors 一起报给界面。
-        if (r.errors.length || parsed.bad) {
-          const errors = r.errors.slice();
-          if (parsed.bad) {
-            const en = (() => { try { return require('./config').readSettings().language === 'en-US'; } catch { return false; } })();
-            errors.push({ op: '', agent: '', file: '', error: en
-              ? `${parsed.bad} operation block(s) could not be parsed and were ignored — the operation was NOT performed. Ask Metasoul to output the metasoul code block again.`
-              : `有 ${parsed.bad} 个操作块没能解析，已忽略——这次操作**没有执行**。可以让元灵重新输出一次 \`\`\`metasoul 代码块。` });
+        if (autoApply) {
+          const r = metasoul.applyOps(parsed.ops, config, meta.name, isEn());
+          applied = r.applied;
+          // 坏块（JSON 解析失败/结构不认识）不能静默吞掉——否则元灵口头说"做好了"
+          // 而什么都没发生，用户对着设置页一头雾水。把计数并进 errors 一起报给界面。
+          if (r.errors.length || parsed.bad) {
+            const errors = r.errors.slice();
+            if (parsed.bad) {
+              const en = (() => { try { return require('./config').readSettings().language === 'en-US'; } catch { return false; } })();
+              errors.push({ op: '', agent: '', file: '', error: en
+                ? `${parsed.bad} operation block(s) could not be parsed and were ignored — the operation was NOT performed. Ask Metasoul to output the metasoul code block again.`
+                : `有 ${parsed.bad} 个操作块没能解析，已忽略——这次操作**没有执行**。可以让元灵重新输出一次 \`\`\`metasoul 代码块。` });
+            }
+            send('metasoul', { errors });
           }
-          send('metasoul', { errors });
+          roundFull = parsed.cleaned || metasoul.fallbackText(applied, isEn()) || roundFull;
+          if (applied.length) send('metasoul', { applied });
+        } else {
+          // ask 级：不落盘，先进待批队列，用户点了「允许」才执行
+          roundFull = parsed.cleaned || roundFull;
+          if (parsed.ops.length) {
+            const rec = sudo.addPending(dir, {
+              agent: meta.name,
+              kind: 'write',
+              ops: parsed.ops,
+              summary: sudo.opsSummary(parsed.ops, isEn()),
+            });
+            send('sudo_ask', { id: rec.id, agent: meta.name, summary: rec.summary, count: parsed.ops.length });
+          }
+          if (parsed.bad) {
+            send('metasoul', { errors: [{ op: '', agent: '', file: '', error: isEn()
+              ? `${parsed.bad} operation block(s) could not be parsed and were ignored — the operation was NOT performed.`
+              : `有 ${parsed.bad} 个操作块没能解析，已忽略——这次操作**没有执行**。` }] });
+          }
         }
-        roundFull = parsed.cleaned || metasoul.fallbackText(applied, isEn()) || roundFull;
-        if (applied.length) send('metasoul', { applied });
       }
 
       // ---- 工具调用：模型调函数 → 服务端执行 → 结果回填 → 模型继续 ----
@@ -425,11 +452,23 @@ async function handleChat(req, res) {
           try { args = JSON.parse(String(tc.arguments || '{}')); } catch { args = {}; }
           const toolName = String(tc.name || '');
           // 元灵的管理类操作
-          if (isSoul && tools.MANAGE_TOOLS.has(toolName)) {
+          if (hasSudo && tools.MANAGE_TOOLS.has(toolName)) {
             action(tools.actionText(toolName, args, isEn()));
             const op = tools.manageOpFromTool(toolName, args);
             if (!op) {
               results.push({ id: tc.id, text: L('参数不合法，没执行。', 'Invalid arguments; nothing was done.') });
+              continue;
+            }
+            if (!autoApply) {
+              // ask 级：管理操作也先问用户
+              const rec = sudo.addPending(dir, {
+                agent: meta.name,
+                kind: 'tool',
+                ops: [op],
+                summary: sudo.opsSummary([op], isEn()),
+              });
+              send('sudo_ask', { id: rec.id, agent: meta.name, summary: rec.summary, count: 1 });
+              results.push({ id: tc.id, text: L('已提交，等待用户批准后才执行。', 'Submitted — waiting for the user to approve before it runs.') });
               continue;
             }
             const r = metasoul.applyOps([op], config, meta.name, isEn());
@@ -580,6 +619,13 @@ function briefErr(e) { return String((e && e.message) || e).slice(0, 80); }
 // 聊天流程的状态消息跟随界面语言：settings.language = 'en-US' → 英文，其余中文。
 // （web 界面用 lang/ 语言包；这里只管服务端发进调试区的 note 文本。）
 const isEn = () => { try { return config.readSettings().language === 'en-US'; } catch { return false; } };
+
+// ask 级（sudo=询问）：操作要先经用户批准，模型不能自称"已经做了"
+function sudoAskNote(en) {
+  return en
+    ? 'Important: with sudo set to "Ask", every operation you request is submitted to the user for approval and only takes effect after they approve it. Do not claim an operation is done — say it is submitted and awaiting approval.'
+    : '重要：sudo 为「询问」时，你提出的每个操作都会先提交给用户批准，批准后才真正生效。不要说「已经创建/已经改好」，请说「已提交，等待批准」。';
+}
 const L = (zh, en) => (isEn() ? en : zh);
 
 function isTransientModelErr(e) {
@@ -630,11 +676,12 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (p === '/api/prompts' && req.method === 'GET') {
-      sendJSON(res, 200, { presets: prompts.list() });
+      sendJSON(res, 200, { presets: prompts.list(isEn() ? 'en-US' : 'zh-CN') });
       return;
     }
-    if (p === '/api/prompts/<id>' && req.method === 'GET') {
-      sendJSON(res, 200, { preset: prompts.detail(decodeURIComponent(p.slice('/api/prompts/'.length))) });
+    const pm = p.match(/^\/api\/prompts\/([^/]+)$/);
+    if (pm && req.method === 'GET') {
+      sendJSON(res, 200, { preset: prompts.detail(decodeURIComponent(pm[1]), isEn() ? 'en-US' : 'zh-CN') });
       return;
     }
     if (p === '/api/agents' && req.method === 'GET') {
@@ -1095,6 +1142,39 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, 200, { ok: true });
       return;
     }
+    // sudo 待批（带子路径，先于通用动作正则）：
+    //   GET  /api/agents/<id>/sudo/pending  —— 刷新页面后还能看到没批的请求
+    //   POST /api/agents/<id>/sudo/approve  —— 允许并落盘
+    //   POST /api/agents/<id>/sudo/deny     —— 拒绝，丢弃
+    const sp = p.match(/^\/api\/agents\/([^/]+)\/sudo\/(pending|approve|deny)$/);
+    if (sp) {
+      const sid = sp[1], what = sp[2];
+      const smeta = config.readAgent(sid);
+      if (!smeta) { sendJSON(res, 404, { error: L('找不到这个智能体', 'Agent not found') }); return; }
+      const sdir = config.agentDir(sid);
+      if (what === 'pending' && req.method === 'GET') {
+        sendJSON(res, 200, { pending: sudo.listPending(sdir) });
+        return;
+      }
+      if (req.method === 'POST') {
+        let body = {};
+        try { body = JSON.parse(await readBody(req)) || {}; } catch { /* 空体按无 id 处理 */ }
+        const pid = String(body.id || '').trim();
+        if (!pid) { sendJSON(res, 400, { error: L('缺少请求编号', 'Missing request id') }); return; }
+        const rec = sudo.takePending(sdir, pid);
+        if (!rec) { sendJSON(res, 404, { error: L('这条请求已经不在了', 'That request is gone') }); return; }
+        if (what === 'deny') {
+          sendJSON(res, 200, { ok: true, denied: true });
+          return;
+        }
+        // approve：现在才真落盘
+        const r = metasoul.applyOps(rec.ops, config, smeta.name, isEn());
+        sendJSON(res, 200, { ok: true, applied: r.applied, errors: r.errors, agent: smeta.name });
+        return;
+      }
+      sendJSON(res, 405, { error: L('方法不支持', 'Method not allowed') });
+      return;
+    }
     // 世界书导入（带子路径，先于通用动作正则）：POST /api/agents/<id>/world/import
     const wi = p.match(/^\/api\/agents\/([^/]+)\/world\/import$/);
     if (wi && req.method === 'POST') {
@@ -1223,6 +1303,7 @@ const server = http.createServer(async (req, res) => {
         if (body && typeof body.history_visible === 'boolean') patch.history = { visible: body.history_visible };
         if (body && typeof body.deep_think === 'boolean') patch.thinking = { enabled: body.deep_think };
         if (body && typeof body.web_search === 'boolean') patch.websearch = { enabled: body.web_search };
+        if (body && (typeof body.sudo === 'boolean' || typeof body.sudo === 'string')) patch.sudo = body.sudo;
         sendJSON(res, 200, { ok: true, agent: config.updateAgent(id, patch) });
         return;
       }

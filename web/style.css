@@ -594,3 +594,13 @@ dialog.wide-dialog { max-width: 480px; width: 92%; }
 .u-row { display: flex; justify-content: space-between; align-items: baseline; gap: 18px; padding: 3px 0; font-size: var(--font-small); }
 .u-row span { color: var(--label-secondary); }
 .u-row b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ---- sudo（元灵权限）待批卡片 ---- */
+.bubble.sudo-ask { border: 1px solid var(--border-medium); background: var(--bg-panel); }
+.sudo-ask-head { font-weight: 600; margin-bottom: 2px; }
+.sudo-ask-who { color: var(--label-secondary); font-size: var(--font-small); margin-bottom: 6px; }
+.sudo-ask-list { margin: 4px 0 10px; }
+.sudo-ask-item { font-size: var(--font-small); padding: 2px 0; }
+.sudo-ask-btns { display: flex; gap: 8px; }
+.sudo-ask-done { margin-top: 8px; font-size: var(--font-small); color: var(--label-secondary); }
+.sudo-ask-done.err { color: var(--danger, #c0392b); }

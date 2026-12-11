@@ -348,3 +348,18 @@ usage.hit = Cache hit
 usage.uncached = Uncached input
 usage.cached = Cached input
 usage.output = Output
+# ---- sudo (metasoul privileges), three levels ----
+perm.sudo = sudo (metasoul privileges)
+perm.sudo_deny = Deny
+perm.sudo_ask = Ask
+perm.sudo_allow = Allow
+perm.sudo_caution = ⚠ Enable with caution: the agent gains metasoul-level privileges — it can view and rewrite other agents' settings, files and parameters. Allow = runs directly; Ask = asks you before every operation.
+perm.sudo_on = sudo enabled: this agent now holds metasoul-level privileges
+# ---- sudo approval card ----
+sudo.ask_title = sudo operation request
+sudo.ask_who = {agent} wants to run the following operations (your approval required):
+sudo.allow = Allow
+sudo.deny = Deny
+sudo.applied = Approved and applied ({n} operation(s))
+sudo.denied = Denied — nothing was run
+sudo.failed = Operation failed

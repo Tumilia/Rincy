@@ -343,8 +343,23 @@ world.imported = 已导入 {n} 个文件
 world.skipped = ，跳过：{names}（只认 .md / .txt）
 world.import_fail = 导入失败
 # ---- 词元用量 ----
-usage.total = Token usage
-usage.hit = Cache hit
-usage.uncached = Uncached input
-usage.cached = Cached input
-usage.output = Output
+usage.total = 词元用量
+usage.hit = 缓存命中
+usage.uncached = 未缓存输入
+usage.cached = 缓存输入
+usage.output = 输出
+# ---- sudo（元灵权限）三级 ----
+perm.sudo = sudo（元灵权限）
+perm.sudo_deny = 禁止
+perm.sudo_ask = 询问
+perm.sudo_allow = 允许
+perm.sudo_caution = ⚠ 谨慎开启：开启后该智能体获得元灵级权限——可查看并改写其他智能体的设定、文件与参数。允许=直接执行；询问=每次操作先问你。
+perm.sudo_on = sudo 已开启：该智能体现在拥有元灵级权限
+# ---- sudo 待批卡片 ----
+sudo.ask_title = sudo 操作请求
+sudo.ask_who = {agent} 请求执行以下操作（需你批准）：
+sudo.allow = 允许
+sudo.deny = 拒绝
+sudo.applied = 已批准并执行（{n} 项）
+sudo.denied = 已拒绝，未执行
+sudo.failed = 操作失败

@@ -327,6 +327,8 @@ function createAgent({ name, description }) {
     prompt_preset: 'classic',
     prompt_custom: '',
     post_prompt: '',
+    // sudo（元灵权限）三级：deny=禁止（默认）/ ask=询问 / allow=允许。谨慎开启。
+    sudo: 'deny',
   };
   writeAgentFiles(meta);
   writeWorld(path.join(AGENTS_DIR, id), WORLD_TEMPLATE); // 只在建档时生成，之后完全归用户
@@ -391,6 +393,12 @@ function updateAgent(id, patch) {
   if (patch.prompt_preset !== undefined) next.prompt_preset = String(patch.prompt_preset || 'classic');
   if (patch.prompt_custom !== undefined) next.prompt_custom = String(patch.prompt_custom || '');
   if (patch.post_prompt !== undefined) next.post_prompt = String(patch.post_prompt || '');
+  // sudo（元灵权限）三级：deny=禁止 / ask=询问（每次操作先问用户）/ allow=允许。
+  // 兼容旧版布尔：true→allow，false→deny。
+  if (patch.sudo !== undefined) {
+    const s = patch.sudo === true ? 'allow' : patch.sudo === false ? 'deny' : String(patch.sudo || '').trim().toLowerCase();
+    next.sudo = (s === 'allow' || s === 'ask') ? s : 'deny';
+  }
   // 文字配置字段（text-fields 接口）：soul→soul_profile，其余同名顶层字符串字段
   const textFields = ['soul_profile', 'address_user', 'speech_style', 'taboo', 'extra_requirements'];
   for (const f of textFields) {

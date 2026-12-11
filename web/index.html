@@ -293,6 +293,15 @@
       <details class="fold">
         <summary data-i18n="fold.permission">权限</summary>
         <div class="fold-inner">
+          <div class="field">
+            <label class="field-label" for="sel-sudo" data-i18n="perm.sudo">sudo（元灵权限）</label>
+            <select id="sel-sudo">
+              <option value="deny" data-i18n="perm.sudo_deny">禁止</option>
+              <option value="ask" data-i18n="perm.sudo_ask">询问</option>
+              <option value="allow" data-i18n="perm.sudo_allow">允许</option>
+            </select>
+            <span class="field-tip" data-i18n="perm.sudo_caution">⚠ 谨慎开启：开启后该智能体获得元灵级权限——可查看并改写其他智能体的设定、文件与参数。允许=直接执行；询问=每次操作先问你。</span>
+          </div>
           <label class="switch-row"><input type="checkbox" id="sw-self-edit"> <span data-i18n="perm.self_edit">允许智能体修改自己的人设</span></label>
           <label class="switch-row"><input type="checkbox" id="sw-history-visible"> <span data-i18n="perm.history">允许查看历史存档</span></label>
           <label class="switch-row"><input type="checkbox" id="sw-deep-think"> <span data-i18n="perm.deep_think">深度思考（显示并保留思考过程）</span></label>

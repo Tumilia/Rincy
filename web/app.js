@@ -246,6 +246,7 @@ async function selectAgent(id) {
   await loadWorld();
   await loadHistory();
   loadUsage();
+  loadSudoPending();
 }
 
 // ---------- 滑块 + 编辑框双向绑定（改动实时生效，不点保存） ----------
@@ -316,6 +317,7 @@ function renderSwitches(agent) {
   $('#speed-row').hidden = !$('#sw-mengpo').checked; // 孟婆关闭时遗忘速度不显示
   $('#sel-speed').value = (agent.memory_warden && agent.memory_warden.speed) || 'standard';
   $('#sw-self-edit').checked = (agent.soul && agent.soul.self_edit) === true;
+  $('#sel-sudo').value = agent.sudo === true ? 'allow' : (agent.sudo === 'allow' || agent.sudo === 'ask' ? agent.sudo : 'deny');
   $('#sw-history-visible').checked = (agent.history && agent.history.visible) !== false;
   $('#sw-deep-think').checked = !(agent.thinking && agent.thinking.enabled === false);
   $('#sw-web-search').checked = !!(agent.websearch && agent.websearch.enabled === true);
@@ -365,6 +367,19 @@ function bindSwitches() {
       });
       state.agent = agent;
       addHistory(t('common.just_now'), t('perm.web_search'));
+    } catch (e) { alert(e.message); }
+  });
+  $('#sel-sudo').addEventListener('change', async () => {
+    if (!state.currentId) return;
+    const lv = $('#sel-sudo').value;
+    try {
+      const { agent } = await api(`/api/agents/${state.currentId}/flags`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sudo: lv }),
+      });
+      state.agent = agent;
+      if (lv !== 'deny') toast(t('perm.sudo_on'));
     } catch (e) { alert(e.message); }
   });
   $('#sw-deep-think').addEventListener('change', async () => {
@@ -1711,6 +1726,84 @@ function bindWorld() {
   });
 }
 
+// ---------- sudo（元灵权限）待批卡片 ----------
+function renderSudoAskCard(agentId, rec) {
+  const msgs = $('#chat-messages');
+  if (!msgs || !rec || !rec.id) return;
+  const old = msgs.querySelector('[data-sudo-id="' + rec.id + '"]');
+  if (old) old.remove();
+  const div = document.createElement('div');
+  div.className = 'bubble ai sudo-ask';
+  div.dataset.sudoId = rec.id;
+  const head = document.createElement('div');
+  head.className = 'sudo-ask-head';
+  head.textContent = t('sudo.ask_title');
+  const who = document.createElement('div');
+  who.className = 'sudo-ask-who';
+  who.textContent = t('sudo.ask_who', { agent: rec.agent || '' });
+  const list = document.createElement('div');
+  list.className = 'sudo-ask-list';
+  for (const line of (rec.summary || [])) {
+    const li = document.createElement('div');
+    li.className = 'sudo-ask-item';
+    li.textContent = '· ' + line;
+    list.append(li);
+  }
+  const btns = document.createElement('div');
+  btns.className = 'sudo-ask-btns';
+  const ok = document.createElement('button');
+  ok.className = 'pill-btn';
+  ok.textContent = t('sudo.allow');
+  const no = document.createElement('button');
+  no.className = 'pill-btn ghost';
+  no.textContent = t('sudo.deny');
+  btns.append(ok, no);
+  div.append(head, who, list, btns);
+  msgs.append(div);
+  stickToBottom();
+
+  const finish = (msg, err) => {
+    btns.remove();
+    const done = document.createElement('div');
+    done.className = 'sudo-ask-done' + (err ? ' err' : '');
+    done.textContent = msg;
+    div.append(done);
+  };
+  ok.addEventListener('click', async () => {
+    ok.disabled = true; no.disabled = true;
+    try {
+      const r = await api(`/api/agents/${encodeURIComponent(agentId)}/sudo/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: rec.id }),
+      });
+      const n = (r.applied && r.applied.length) || 0;
+      finish(t('sudo.applied', { n }));
+      if (n) { refreshAgents(); toast(t('metasoul.toast', { n })); }
+      if (r.errors && r.errors.length) toast(t('metasoul.fail', { e: r.errors[0].error }), { err: true });
+    } catch (e) { ok.disabled = false; no.disabled = false; finish(t('sudo.failed') + '：' + e.message, true); }
+  });
+  no.addEventListener('click', async () => {
+    ok.disabled = true; no.disabled = true;
+    try {
+      await api(`/api/agents/${encodeURIComponent(agentId)}/sudo/deny`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: rec.id }),
+      });
+      finish(t('sudo.denied'));
+    } catch (e) { ok.disabled = false; no.disabled = false; finish(t('sudo.failed') + '：' + e.message, true); }
+  });
+}
+
+async function loadSudoPending() {
+  if (!state.currentId) return;
+  try {
+    const { pending } = await api(`/api/agents/${encodeURIComponent(state.currentId)}/sudo/pending`);
+    for (const rec of (pending || [])) renderSudoAskCard(state.currentId, rec);
+  } catch { /* 没有待批就算了 */ }
+}
+
 // ---------- 词元用量（usage.json 累计：芯片显示总量，点击展开明细） ----------
 function fmtFullTok(n) { return Number(n || 0).toLocaleString('en-US') + ' tok'; }
 function fmtCompactTok(n) {
@@ -2103,6 +2196,9 @@ async function send(opts = {}) {
         if (!aiBubble.thinkEnd) aiBubble.thinkEnd = Date.now();
         full += j.text; rec.full = full; aiBubble.t.innerHTML = renderMarkdown(full);
         if (state.currentId === agentId) stickToBottom();
+      } else if (curEvent === 'sudo_ask' && j.id) {
+        // sudo「询问」级：智能体请求执行元灵级操作，先问用户
+        renderSudoAskCard(agentId, { id: j.id, agent: j.agent, summary: j.summary || [] });
       } else if (curEvent === 'metasoul' && (j.applied || j.errors)) {
         if (j.applied && j.applied.length) {
           toast(t('metasoul.toast', { n: j.applied.length }));
