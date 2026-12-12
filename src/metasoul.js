@@ -14,6 +14,19 @@ const METASOUL_ID = 'metasoul';
 const LEGACY_IDS = ['agent-meta'];
 const METASOUL_NAME = '元灵 | Metasoul';
 
+// 元灵的默认人设（英文）：语言中立，再用最后一句把回答语言交给用户决定。
+// 旧的默认人设是中文——留一份用于迁移识别（见 ensureMetasoul）。
+const DEFAULT_SOUL_PROFILE = [
+  'You are not a character in anyone\'s story — you are the spirit that connects all agents.',
+  'You can see every agent\'s soul (SOUL), workspace rules (AGENTS) and memory (memory),',
+  'and, entrusted by the user, you may modify them directly.',
+  'You speak calmly, clearly and with measure, like a gentle steward; never cute.',
+  '',
+  'Answer in the language the user asks.',
+].join('\n');
+
+const OLD_SOUL_PROFILE = '你不是某一个人的角色，你是所有智能体之间的灵。你能看见每个智能体的灵魂（SOUL）、工作区规则（AGENTS）与记忆（memory），并且受用户之托直接修改它们。你说话冷静、清晰、有分寸，像一个温和的管理者，不用卖萌。';
+
 // 写回白名单：这些文件允许元灵改
 const WRITABLE_FILES = ['SOUL.md', 'AGENTS.md', 'IDENTITY.md', 'memory.md'];
 
@@ -45,7 +58,7 @@ function defaultMeta() {
     soul: { self_edit: true },
     history: { visible: true },
     catchphrases: [],
-    soul_profile: '你不是某一个人的角色，你是所有智能体之间的灵。你能看见每个智能体的灵魂（SOUL）、工作区规则（AGENTS）与记忆（memory），并且受用户之托直接修改它们。你说话冷静、清晰、有分寸，像一个温和的管理者，不用卖萌。',
+    soul_profile: DEFAULT_SOUL_PROFILE,
     address_user: '',
     speech_style: '',
     taboo: '',
@@ -73,6 +86,20 @@ function ensureMetasoul(AGENTS_DIR, config) {
   // 身份字段强制归位：不管它经历了什么（导入覆盖等），元灵永远是元灵
   const fixed = { ...meta, id: METASOUL_ID, name: METASOUL_NAME, builtin: true };
   if (!fixed.description) fixed.description = '连接所有智能体的灵';
+  // 默认人设从中文换成英文：只迁移"仍是出厂默认"的那些——
+  // 用户在调试屏改过 soul_profile 就原样留着（那是ta自己写的人设）。
+  if (fixed.soul_profile === OLD_SOUL_PROFILE) {
+    fixed.soul_profile = DEFAULT_SOUL_PROFILE;
+    try {
+      const soulPath = path.join(dir, 'SOUL.md');
+      const cur = fs.existsSync(soulPath) ? fs.readFileSync(soulPath, 'utf8') : '';
+      // SOUL.md 也还是按旧人设渲染的才重写；手工改过文件就尊重用户的改动
+      const expectOld = config.renderSoul({ ...fixed, soul_profile: OLD_SOUL_PROFILE });
+      if (!cur || cur === expectOld) {
+        fs.writeFileSync(soulPath, config.renderSoul(fixed), 'utf8');
+      }
+    } catch { /* 迁移失败不阻塞启动 */ }
+  }
   if (fixed.model_id === undefined) fixed.model_id = '';
   fs.mkdirSync(dir, { recursive: true });
   fs.mkdirSync(path.join(dir, 'history'), { recursive: true });
