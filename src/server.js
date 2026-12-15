@@ -11,6 +11,7 @@ const config = require('./config');
 const prompts = require('./prompts.js');
 const Busboy = require('busboy');
 const memory = require('./memory');
+const stcard = require('./stcard');
 const adapter = require('./model-adapter');
 const i18n = require('./i18n');
 const metasoul = require('./metasoul');
@@ -1059,6 +1060,68 @@ const server = http.createServer(async (req, res) => {
         else if (e.message === 'BAD_FILE') sendJSON(res, 400, { error: L('这不是 Rincy 的全量备份文件', 'Not a Rincy full-backup file') });
         else sendJSON(res, 500, { error: L('恢复失败：', 'Restore failed: ') + e.message });
       }
+      return;
+    }
+    if (p === '/api/agents/import-st' && req.method === 'POST') {
+      // 从 SillyTavern 角色卡导入（PNG 内嵌 chara/ccv3 或纯 JSON；V1/V2/V3）
+      const busboy = Busboy({ headers: req.headers, limits: { fileSize: 30 * 1024 * 1024 } });
+      let gotFile = false;
+      busboy.on('file', (name, file) => {
+        gotFile = true;
+        const chunks = [];
+        file.on('data', (cc) => chunks.push(cc));
+        file.on('end', () => {
+          try {
+            const card = stcard.parseCard(Buffer.concat(chunks));
+            // 映射：description+personality+示例 → 详细人设；creator_notes → 本相一句话；
+            // scenario/世界书 → WORLD.md；post_history_instructions → post_prompt；first_mes → 开场白
+            const sec = [];
+            const desc = card.description.trim();
+            if (desc) sec.push(desc);
+            if (card.personality.trim()) sec.push('## 性格\n\n' + card.personality.trim());
+            if (card.mes_example.trim()) sec.push('## 对话示例（卡片自带）\n\n' + card.mes_example.trim());
+            if (card.system_prompt.trim()) sec.push('## 行为要求（卡片自带）\n\n' + card.system_prompt.trim());
+            const soulProfile = sec.join('\n\n').slice(0, 12000);
+            const firstLine = (s) => String(s || '').split('\n').map((x) => x.trim()).find(Boolean) || '';
+            const shortDesc = (firstLine(card.creator_notes) || firstLine(card.description) || card.name).slice(0, 120);
+            const meta = config.createAgent({ name: card.name, description: shortDesc });
+            const patch = { soul_profile: soulProfile };
+            if (card.post_history_instructions.trim()) patch.post_prompt = card.post_history_instructions.trim().slice(0, 2000);
+            config.updateAgent(meta.id, patch);
+            const dir = config.agentDir(meta.id);
+            // 世界书：只在真有内容时覆盖出厂模板
+            const wsec = [];
+            if (card.scenario.trim()) wsec.push('## 场景\n\n' + card.scenario.trim());
+            let bookCount = 0;
+            for (const e of card.book) {
+              if (!e || e.enabled === false) continue;
+              const content = String(e.content || '').trim();
+              if (!content) continue;
+              const keys = Array.isArray(e.keys) ? e.keys.filter(Boolean).join(' / ') : '';
+              wsec.push('## ' + (String(e.name || e.comment || '').trim() || keys || '条目') + '\n\n' + content);
+              bookCount++;
+            }
+            const prov = [];
+            if (card.creator) prov.push('- 作者：' + card.creator);
+            if (card.character_version) prov.push('- 卡片版本：' + card.character_version);
+            if (card.tags.length) prov.push('- 标签：' + card.tags.join('、'));
+            if (prov.length) wsec.push('## 出处\n\n' + prov.join('\n') + '\n\n（由 SillyTavern 角色卡导入）');
+            if (wsec.length) config.writeWorld(dir, '# WORLD.md - 世界书 / 知识库\n\n' + wsec.join('\n\n') + '\n');
+            // 开场白：first_mes 优先，没有就用 alternate_greetings 第一条
+            const greet = (card.first_mes.trim() || (card.alternate_greetings[0] || '').trim());
+            if (greet) {
+              try { memory.appendHistory(dir, meta.name, greet.slice(0, 4000)); } catch { /* 存档失败不阻塞 */ }
+            }
+            config.ensureMetasoul();
+            sendJSON(res, 200, { ok: true, id: meta.id, name: meta.name, world: bookCount });
+          } catch (e) {
+            sendJSON(res, 400, { error: L('导入失败：', 'Import failed: ') + e.message });
+          }
+        });
+      });
+      busboy.on('finish', () => { if (!gotFile) sendJSON(res, 400, { error: L('导入失败：没收到文件', 'Import failed: no file') }); });
+      busboy.on('error', () => sendJSON(res, 400, { error: L('导入失败：文件格式不对', 'Import failed: bad file') }));
+      req.pipe(busboy);
       return;
     }
     if (p === '/api/agents/import' && req.method === 'POST') {

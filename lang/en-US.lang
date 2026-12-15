@@ -363,3 +363,5 @@ sudo.deny = Deny
 sudo.applied = Approved and applied ({n} operation(s))
 sudo.denied = Denied — nothing was run
 sudo.failed = Operation failed
+settings.import_st = Import from SillyTavern
+st.import_ok = Character "{name}" imported — persona, world book and greeting are in place

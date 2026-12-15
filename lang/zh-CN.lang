@@ -363,3 +363,5 @@ sudo.deny = 拒绝
 sudo.applied = 已批准并执行（{n} 项）
 sudo.denied = 已拒绝，未执行
 sudo.failed = 操作失败
+settings.import_st = 从 SillyTavern 导入
+st.import_ok = 已导入角色「{name}」——人设、世界书、开场白都就位了

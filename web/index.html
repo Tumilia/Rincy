@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Rincy</title>
-<link rel="stylesheet" href="/style.css?v=1.17.2">
+<link rel="stylesheet" href="/style.css?v=2.0.0-snapshot8">
 </head>
 <body>
 <div class="app" id="app">
@@ -414,10 +414,12 @@
     </div>
     <input type="file" id="backup-file" accept=".json,application/json" style="display:none;">
     <input type="file" id="import-agents-file" accept=".tar" style="display:none;">
+    <input type="file" id="import-st-file" accept=".png,.json,application/json,image/png" style="display:none;">
     <div class="sett-title" style="margin-top:14px;" data-i18n="settings.agents_io">智能体导入导出</div>
     <div style="margin-top:8px; display:flex; gap:8px;">
       <button class="pill-btn small" id="btn-export-agents" data-i18n="settings.export_agents">导出智能体</button>
       <button class="pill-btn small ghost" id="btn-import-agents" data-i18n="settings.import_agents">导入智能体</button>
+      <button class="pill-btn small ghost" id="btn-import-st" data-i18n="settings.import_st">从 SillyTavern 导入</button>
     </div>
   </div>
   <div class="sett-section" data-zone="theme">
@@ -576,6 +578,6 @@ setTimeout(function () {
 }, 300);
 </script>
 <script>window.__RINCY_PAYLOAD_VERSION__ = "1.17.2";</script>
-<script src="/app.js?v=1.17.2"></script>
+<script src="/app.js?v=2.0.0-snapshot8"></script>
 </body>
 </html>

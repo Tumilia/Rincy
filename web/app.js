@@ -1592,6 +1592,24 @@ function bindAddModelDialog() {
     e.target.value = '';
   });
 
+  // 从 SillyTavern 导入角色卡（PNG / JSON）
+  $('#btn-import-st').addEventListener('click', () => $('#import-st-file').click());
+  $('#import-st-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const base = (typeof apiBase === 'function') ? apiBase() : '';
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch(base + '/api/agents/import-st', { method: 'POST', body: fd });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || ('HTTP ' + res.status));
+      alert(t('st.import_ok', { name: json.name || '' }));
+      location.reload();
+    } catch (err) { alert(t('common.import_fail', { e: err.message })); }
+    e.target.value = '';
+  });
+
   // ---------- 添加模型 ----------
   // 提供商选择 → 预填接口地址（全部字段仍可手改）
   $('#am-provider').addEventListener('change', (e) => {
