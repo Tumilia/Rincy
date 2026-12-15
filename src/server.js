@@ -12,6 +12,7 @@ const prompts = require('./prompts.js');
 const Busboy = require('busboy');
 const memory = require('./memory');
 const stcard = require('./stcard');
+const tips = require('./tips');
 const adapter = require('./model-adapter');
 const i18n = require('./i18n');
 const metasoul = require('./metasoul');
@@ -1633,6 +1634,7 @@ server.on('error', (e) => {
 server.listen(PORT, () => {
   const url = `http://127.0.0.1:${PORT}`;
   console.log(tL(`Rincy 已启动：${url}`, `Rincy is running: ${url}`));
+  try { tips.printStartupTip(); } catch { /* 提示失败不阻塞 */ }
   // 启动后自动开浏览器（RINY_OPEN=1 时；--no-open 可关掉）
   if (process.env.RINCY_OPEN === '1') {
     const how = browser.openUrl(url);

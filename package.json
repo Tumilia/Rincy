@@ -1,6 +1,6 @@
 {
   "name": "rincy",
-  "version": "2.0.0-snapshot8",
+  "version": "2.0.0-snapshot9",
   "description": "Rincy — 小号大管家：角色扮演智能体服务器（OpenClaw 工作区格式 + 孟婆记忆）",
   "license": "MIT",
   "bin": {
