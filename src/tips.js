@@ -9,9 +9,13 @@ const path = require('path');
 const ROOT_TIPS = path.join(__dirname, '..', 'tips.txt');
 
 function readTipLines() {
-  const dataTips = path.join(process.env.RINCY_DATA_DIR
+  // 数据目录解析与 config.js 一致：env → 包旁 data/ 存在? → ~/.rincy（npm 全局安装）
+  const dataDir = process.env.RINCY_DATA_DIR
     ? path.resolve(process.env.RINCY_DATA_DIR)
-    : path.join(__dirname, '..', 'data'), 'tips.txt');
+    : fs.existsSync(path.join(__dirname, '..', 'data'))
+      ? path.join(__dirname, '..', 'data')
+      : path.join(require('os').homedir(), '.rincy');
+  const dataTips = path.join(dataDir, 'tips.txt');
   for (const f of [dataTips, ROOT_TIPS]) {
     try {
       const lines = String(fs.readFileSync(f, 'utf8')).split(/\r?\n/)
