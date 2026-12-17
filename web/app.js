@@ -1347,6 +1347,50 @@ async function saveNewModel() {
 async function loadSettings() {
   const { settings } = await api('/api/settings');
   state.settings = settings;
+  try { applyBg(settings.background); } catch { /* DOM 未就绪就跳过 */ }
+}
+
+// ---------- 背景图（设置 → 背景图）----------
+// 固定图层藏在最底（z-index -1），html.bg-on 时 .chat 透明让它透出来；
+// 图层缺失就地建（WebView 缓存纪律：DOM 缺失自愈）。
+function applyBg(bg) {
+  const b = bg || (state.settings && state.settings.background) || {};
+  let layer = document.getElementById('bg-layer');
+  if (!layer) {
+    layer = document.createElement('div');
+    layer.id = 'bg-layer';
+    (document.body || document.documentElement).appendChild(layer);
+  }
+  const root = document.documentElement;
+  if (!b.file) { root.classList.remove('bg-on'); layer.style.backgroundImage = ''; return; }
+  layer.style.backgroundImage = 'url("/api/bg/image?v=' + encodeURIComponent(b.file) + '")';
+  layer.style.backgroundSize = '';
+  layer.style.backgroundRepeat = 'no-repeat';
+  layer.style.backgroundPosition = 'center';
+  if (b.fit === 'fit-height') layer.style.backgroundSize = 'auto 100%';
+  else if (b.fit === 'fit-width') layer.style.backgroundSize = '100% auto';
+  else if (b.fit === 'stretch') layer.style.backgroundSize = '100% 100%';
+  else if (b.fit === 'tile') {
+    const px = Number(b.tile) || 240;
+    layer.style.backgroundSize = px + 'px auto';
+    layer.style.backgroundRepeat = 'repeat';
+  }
+  root.classList.add('bg-on');
+}
+async function saveBg(patch) {
+  const { settings } = await api('/api/settings', { method: 'POST', body: JSON.stringify({ background: patch }) });
+  state.settings = settings;
+  applyBg(settings.background);
+}
+// 设置对话框打开时把当前值铺到控件上（开着时元灵刷新也同步）
+function renderBgUI() {
+  const b = (state.settings && state.settings.background) || {};
+  const fit = $('#bg-fit');
+  if (fit) fit.value = b.fit || 'fit-height';
+  const tile = $('#bg-tile');
+  if (tile) { tile.value = Number(b.tile) || 240; const v = $('#bg-tile-val'); if (v) v.textContent = tile.value + 'px'; }
+  const row = $('#bg-tile-row');
+  if (row) row.style.display = (b.fit === 'tile' && b.file) ? 'flex' : 'none';
 }
 
 // 元灵动了主题（theme_colors / theme_css / theme_delete）：重拉设置并立即生效，
@@ -1356,6 +1400,7 @@ async function refreshThemesAfterMetasoul() {
     const { settings } = await api('/api/settings');
     state.settings = settings;
     applyTheme(settings.theme);
+    try { applyBg(settings.background); } catch { /* 忽略 */ }
   } catch { /* 拉不到就下次再刷 */ }
   try { await renderCssThemeList(); } catch { /* 同上 */ }
   // 颜色集卡片也在设置对话框里：开着的时候同步重渲染，否则刚建的主题要重开才出现
@@ -1364,6 +1409,7 @@ async function refreshThemesAfterMetasoul() {
 
 function openSettingsDialog() {
   renderSettingsDialog();
+  try { renderBgUI(); } catch { /* 元素未就绪时忽略 */ }
   renderEngineList();
   showSettingsZone('theme'); // 每次打开回到「主题」分区
   $('#settings-dialog').showModal();
@@ -1590,6 +1636,41 @@ function bindAddModelDialog() {
       location.reload();
     } catch (err) { alert(t('common.import_fail', { e: err.message })); }
     e.target.value = '';
+  });
+
+  // ---------- 背景图控件 ----------
+  $('#btn-bg-upload').addEventListener('click', () => $('#bg-file').click());
+  $('#bg-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const base = (typeof apiBase === 'function') ? apiBase() : '';
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch(base + '/api/bg/upload', { method: 'POST', body: fd });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || ('HTTP ' + res.status));
+      state.settings = json.background ? { ...(state.settings || {}), background: json.background } : state.settings;
+      applyBg(json.background);
+      alert(t('settings.bg_ok'));
+    } catch (err) { alert(t('common.import_fail', { e: err.message })); }
+    e.target.value = '';
+  });
+  $('#btn-bg-clear').addEventListener('click', async () => {
+    try { await api('/api/bg/clear', { method: 'POST' }); } catch { /* 服务端已尽力 */ }
+    state.settings = { ...(state.settings || {}), background: { file: '', fit: 'fit-height', tile: 240 } };
+    applyBg(state.settings.background);
+    alert(t('settings.bg_cleared'));
+  });
+  $('#bg-fit').addEventListener('change', async (e) => {
+    await saveBg({ fit: e.target.value });
+    renderBgUI();
+  });
+  $('#bg-tile').addEventListener('input', (e) => {
+    const v = $('#bg-tile-val'); if (v) v.textContent = e.target.value + 'px';
+  });
+  $('#bg-tile').addEventListener('change', async (e) => {
+    await saveBg({ tile: Number(e.target.value) || 240 });
   });
 
   // 从 SillyTavern 导入角色卡（PNG / JSON）

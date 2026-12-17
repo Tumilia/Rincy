@@ -538,7 +538,20 @@ function defaultSettings() {
     language: 'zh-CN',
     models: [], // 不再预置占位模型：模型库从空白开始，用户自己加
     search: defaultSearch(), // 联网搜索的引擎库（预置必应/百度/DuckDuckGo，可增删改）
+    background: { file: '', fit: 'fit-height', tile: 240 }, // 背景图：data/ 下的 bg-<ts>.<ext>
   };
+}
+
+// 背景图设置清洗：文件名必须是本服务自己生成的形状；fit 只认四种；平铺大小 32-1024px
+function sanitizeBackground(raw) {
+  const out = { file: '', fit: 'fit-height', tile: 240 };
+  if (!raw || typeof raw !== 'object') return out;
+  const f = String(raw.file || '').trim();
+  if (/^bg-\d+\.(png|jpg|jpeg|webp|gif|svg)$/.test(f)) out.file = f;
+  if (['fit-height', 'fit-width', 'stretch', 'tile'].includes(raw.fit)) out.fit = raw.fit;
+  const t = Number(raw.tile);
+  if (Number.isFinite(t)) out.tile = Math.min(1024, Math.max(32, Math.round(t)));
+  return out;
 }
 
 // 归一化：只认当前形状（1.7.6 设计铁律——"忠诚即 bug"）。
@@ -546,7 +559,7 @@ function defaultSettings() {
 // （用户资产有导出 tar + data/.autosave 快照兜底，不需要为旧形状养代码。）
 function normalizeSettings(raw) {
   const d = defaultSettings();
-  const s = { theme: d.theme, language: d.language, models: [...d.models], search: d.search };
+  const s = { theme: d.theme, language: d.language, models: [...d.models], search: d.search, background: d.background };
   if (!raw) return s;
   if (raw.theme && typeof raw.theme === 'object') {
     // 只认四个已知键：旧结构的 preset/mode 之类不认识就是不认识，直接扔
@@ -563,6 +576,7 @@ function normalizeSettings(raw) {
   }
   if (raw.language) s.language = String(raw.language);
   if (raw.search && typeof raw.search === 'object') s.search = sanitizeSearch(raw.search);
+  if (raw.background !== undefined) s.background = sanitizeBackground(raw.background);
   if (Array.isArray(raw.models) && raw.models.length) {
     s.models = raw.models
       .filter((m) => m && typeof m === 'object')
@@ -578,6 +592,9 @@ function normalizeSettings(raw) {
   }
   return s;
 }
+
+// 背景图文件都放 data/ 下（bg-<ts>.<ext>），随数据目录走、更新不丢
+function bgFilePath(file) { return path.join(DATA_DIR, sanitizeBackground({ file }).file); }
 
 // 读设置：settings.json 丢失或损坏时，自动从 settings.backup.json 恢复。
 // 背景：设备上出现过 settings.json 被重置导致模型库清空、所有对话发不出去的事故——
@@ -607,11 +624,12 @@ function writeSettings(patch) {
       try { fs.copyFileSync(BACKUP_SETTINGS_FILE, SETTINGS_FILE); } catch { /* 尽力而为 */ }
     }
   } catch { /* 备份失败不阻塞主流程 */ }
-  const next = { theme: cur.theme, language: cur.language, models: cur.models, search: cur.search };
+  const next = { theme: cur.theme, language: cur.language, models: cur.models, search: cur.search, background: cur.background };
   if (patch && patch.theme) next.theme = normalizeSettings({ ...cur, theme: { ...cur.theme, ...patch.theme } }).theme;
   if (patch && patch.language) next.language = String(patch.language);
   if (Array.isArray(patch?.models)) next.models = patch.models;
   if (patch && patch.search) next.search = sanitizeSearch({ ...(cur.search || {}), ...patch.search });
+  if (patch && patch.background) next.background = sanitizeBackground({ ...(cur.background || {}), ...patch.background });
   fs.mkdirSync(path.dirname(SETTINGS_FILE), { recursive: true });
   fs.writeFileSync(SETTINGS_FILE, JSON.stringify(next, null, 2), 'utf8');
   // 兜底的兜底：写完发现还没有可用备份（首次配置就丢过文件的情况），镜像一份
@@ -788,7 +806,7 @@ module.exports = { capturePersona, logPersonaChanges, PERSONA_FILES, migrateLega
   PARAM_DEFS, clampParams, paramsBlock,
   createAgent, readAgent, updateAgent, listAgents, deleteAgent, agentDir, exportAgents, importAgents,
   renderSoul, renderAgentsMd, renderIdentity,
-  readSettings, writeSettings, addModel, updateModel, deleteModel, getAgentModel, duplicateAgent,
+  readSettings, writeSettings, addModel, updateModel, deleteModel, getAgentModel, duplicateAgent, bgFilePath, sanitizeBackground,
   exportAgentVariant,
   DATA_DIR, AGENTS_DIR, ensureMetasoul: () => metasoul.ensureMetasoul(AGENTS_DIR, module.exports),
 };

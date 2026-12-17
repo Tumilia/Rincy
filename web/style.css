@@ -604,3 +604,13 @@ dialog.wide-dialog { max-width: 480px; width: 92%; }
 .sudo-ask-btns { display: flex; gap: 8px; }
 .sudo-ask-done { margin-top: 8px; font-size: var(--font-small); color: var(--label-secondary); }
 .sudo-ask-done.err { color: var(--danger, #c0392b); }
+
+/* ---------- 背景图层（设置 → 背景图）：固定铺满、藏在最底，气泡底色不受影响 ---------- */
+#bg-layer {
+  position: fixed; inset: 0; z-index: -1;
+  background-position: center; background-repeat: no-repeat;
+  pointer-events: none; display: none;
+}
+html.bg-on .chat { background: transparent; }
+html.bg-on .app { background: transparent; }
+html.bg-on #bg-layer { display: block; }

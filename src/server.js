@@ -1491,6 +1491,80 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, 405, { error: '方法不支持' });
       return;
     }
+    if (p === '/api/bg/upload' && req.method === 'POST') {
+      // 背景图上传：位图（png/jpg/webp/gif）或矢量（svg），10MB 上限，存 data/，同时只留一张
+      const busboy = Busboy({ headers: req.headers, limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
+      let gotFile = false;
+      busboy.on('file', (name, file, info) => {
+        gotFile = true;
+        const chunks = [];
+        let truncated = false;
+        file.on('limit', () => { truncated = true; file.resume(); });
+        file.on('data', (cc) => chunks.push(cc));
+        file.on('end', () => {
+          if (truncated) { sendJSON(res, 400, { error: L('图片超过 10MB 上限', 'Image exceeds the 10MB limit') }); return; }
+          try {
+            const buf = Buffer.concat(chunks);
+            // 魔数嗅探定类型，别信客户端给的文件名
+            let ext = '';
+            if (buf.length > 8 && buf.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))) ext = 'png';
+            else if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) ext = 'jpg';
+            else if (buf.length > 6 && buf.subarray(0, 6).toString('latin1').startsWith('GIF8')) ext = 'gif';
+            else if (buf.length > 12 && buf.subarray(0, 4).toString('latin1') === 'RIFF' && buf.subarray(8, 12).toString('latin1') === 'WEBP') ext = 'webp';
+            else {
+              const head = buf.subarray(0, 512).toString('utf8').replace(/^\uFEFF/, '').trim();
+              if (head.startsWith('<') && /<svg[\s>]/i.test(head)) ext = 'svg';
+            }
+            if (!ext) { sendJSON(res, 400, { error: L('不支持的图片格式（认 png/jpg/webp/gif/svg）', 'Unsupported image format (png/jpg/webp/gif/svg only)') }); return; }
+            let out = buf;
+            if (ext === 'svg') {
+              // SVG 可能藏脚本：剥掉 <script> 块与 on* 事件属性，响应再加 CSP 双保险
+              let txt = buf.toString('utf8').replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<script[^>]*\/?>/gi, '').replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+              out = Buffer.from(txt, 'utf8');
+            }
+            // 同名清理：背景图只留一张
+            const dir = config.DATA_DIR;
+            try { for (const f of fs.readdirSync(dir)) if (/^bg-\d+\.(png|jpg|jpeg|webp|gif|svg)$/.test(f)) { try { fs.unlinkSync(path.join(dir, f)); } catch { /* 尽力而为 */ } } } catch { /* 目录可能还没建 */ }
+            const fname = 'bg-' + Date.now() + '.' + ext;
+            fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(path.join(dir, fname), out);
+            config.writeSettings({ background: { file: fname } });
+            sendJSON(res, 200, { ok: true, file: fname, url: '/api/bg/image?v=' + Date.now(), background: config.readSettings().background });
+          } catch (e) {
+            sendJSON(res, 500, { error: L('保存失败：', 'Save failed: ') + e.message });
+          }
+        });
+      });
+      busboy.on('finish', () => { if (!gotFile) sendJSON(res, 400, { error: L('没收到文件', 'No file received') }); });
+      busboy.on('error', () => sendJSON(res, 400, { error: L('文件格式不对', 'Bad file') }));
+      req.pipe(busboy);
+      return;
+    }
+    if (p === '/api/bg/image' && req.method === 'GET') {
+      // 背景图读取：带 ETag 走 304；SVG 加 CSP 防脚本执行（<img> 引用本就忽略脚本，双保险）
+      const bg = (config.readSettings().background || {});
+      if (!bg.file) { sendJSON(res, 404, { error: L('没有背景图', 'No background image') }); return; }
+      try {
+        const buf = fs.readFileSync(config.bgFilePath(bg.file));
+        const etag = '"' + require('crypto').createHash('md5').update(buf).digest('hex') + '"';
+        if (req.headers['if-none-match'] === etag) { res.writeHead(304, { ETag: etag }); res.end(); return; }
+        const ct = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml' }[bg.file.split('.').pop()] || 'application/octet-stream';
+        const headers = { 'Content-Type': ct, 'Content-Length': buf.length, ETag: etag, 'Cache-Control': 'private, max-age=300, must-revalidate', 'X-Content-Type-Options': 'nosniff' };
+        if (ct === 'image/svg+xml') headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'";
+        res.writeHead(200, headers);
+        res.end(buf);
+      } catch { sendJSON(res, 404, { error: L('背景图文件丢了，请重新上传', 'Background file is gone, please upload again') }); }
+      return;
+    }
+    if (p === '/api/bg/clear' && req.method === 'POST') {
+      try {
+        const dir = config.DATA_DIR;
+        try { for (const f of fs.readdirSync(dir)) if (/^bg-\d+\.(png|jpg|jpeg|webp|gif|svg)$/.test(f)) { try { fs.unlinkSync(path.join(dir, f)); } catch { /* 尽力而为 */ } } } catch { /* 尽力而为 */ }
+        config.writeSettings({ background: { file: '' } });
+        sendJSON(res, 200, { ok: true });
+      } catch (e) { sendJSON(res, 500, { error: L('清除失败：', 'Clear failed: ') + e.message }); }
+      return;
+    }
     if (p === '/api/settings') {
       if (req.method === 'GET') { sendJSON(res, 200, { settings: config.readSettings() }); return; }
       if (req.method === 'POST') {
