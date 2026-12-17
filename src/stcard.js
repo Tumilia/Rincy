@@ -66,20 +66,43 @@ function normalizeCard(raw) {
   if (!name) throw new Error('卡片没有角色名');
   return {
     name,
-    description: String(d.description || ''),
-    personality: String(d.personality || ''),
-    scenario: String(d.scenario || ''),
-    first_mes: String(d.first_mes || ''),
-    mes_example: String(d.mes_example || ''),
-    system_prompt: String(d.system_prompt || ''),
-    post_history_instructions: String(d.post_history_instructions || ''),
-    creator_notes: String(d.creator_notes || d.creatorcomment || ''),
+    description: htmlToText(d.description),
+    personality: htmlToText(d.personality),
+    scenario: htmlToText(d.scenario),
+    first_mes: htmlToText(d.first_mes),
+    mes_example: htmlToText(d.mes_example),
+    system_prompt: htmlToText(d.system_prompt),
+    post_history_instructions: htmlToText(d.post_history_instructions),
+    creator_notes: htmlToText(d.creator_notes || d.creatorcomment || ''),
     creator: String(d.creator || ''),
     character_version: String(d.character_version || ''),
     tags: Array.isArray(d.tags) ? d.tags.map((t) => String(t)) : [],
-    alternate_greetings: Array.isArray(d.alternate_greetings) ? d.alternate_greetings.map(String) : [],
+    alternate_greetings: Array.isArray(d.alternate_greetings) ? d.alternate_greetings.map(htmlToText) : [],
     book: d.character_book && Array.isArray(d.character_book.entries) ? d.character_book.entries : [],
   };
+}
+
+
+// HTML → 可读纯文本：ST 卡的开场白/描述常带整段装饰 HTML（渐变框、details 折叠），
+// Rincy 气泡按 markdown 渲染且会转义 HTML——原样塞进去就是一坨源码 + 溢出。
+// 块级标签边界转换行，剥掉全部标签与样式，解常见实体，压掉多余空行。
+function htmlToText(s) {
+  let t = String(s || '');
+  if (!/<[a-zA-Z!/][^>]*>/.test(t)) return t; // 没有 HTML 原样返回
+  t = t
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<summary[^>]*>/gi, '\n')
+    .replace(/<details[^>]*>/gi, '\n')
+    .replace(/<hr[^>]*>/gi, '\n———\n')
+    .replace(/<li[^>]*>/gi, '\n- ')
+    .replace(/<\/?(div|p|h[1-6]|li|tr|table|thead|tbody|details|summary|section|article|blockquote|font|span|b|i|u|em|strong)[^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/&hellip;/gi, '…')
+    .replace(/[ \t]+/g, ' ');
+  t = t.split('\n').map((l) => l.trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return t;
 }
 
 // 入口：Buffer（PNG 或 JSON）→ 规整后的卡片对象
@@ -93,4 +116,4 @@ function parseCard(buf) {
   return normalizeCard(b64ToJSON(raw));
 }
 
-module.exports = { parseCard, parsePNG, normalizeCard, b64ToJSON };
+module.exports = { parseCard, parsePNG, normalizeCard, b64ToJSON, htmlToText };

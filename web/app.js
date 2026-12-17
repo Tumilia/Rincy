@@ -129,6 +129,16 @@ function loadState() {
   setDebug(debugOpen, false);
 }
 
+// 聊天头小头像：有 PNG 卡头像显示图片，否则藏掉（只留文字标题）
+function syncChatAva(agent) {
+  const cav = $('#chat-ava');
+  if (!cav) return;
+  if (agent && agent.has_avatar) {
+    cav.innerHTML = '<img src="/api/agents/' + encodeURIComponent(agent.id) + '/avatar?v=1" alt="">';
+    cav.hidden = false;
+  } else { cav.hidden = true; cav.innerHTML = ''; }
+}
+
 // ---------- 菜单屏：智能体列表（头像 + 名字 + 状态小圆点） ----------
 function renderAgents() {
   const list = $('#agent-list');
@@ -147,7 +157,12 @@ function renderAgents() {
 
     const avatar = document.createElement('span');
     avatar.className = 'avatar';
-    avatar.textContent = a.name.slice(0, 1);
+    if (a.has_avatar) {
+      const im = document.createElement('img');
+      im.src = `/api/agents/${a.id}/avatar?v=1`;
+      im.alt = '';
+      avatar.prepend(im);
+    } else avatar.textContent = a.name.slice(0, 1);
     const dot = document.createElement('span');
     dot.className = 'dot dot-ok'; // 绿色 = 正常
     avatar.append(dot);
@@ -221,6 +236,7 @@ async function deleteAgentItem(a) {
     state.currentId = null;
     state.agent = null;
     $('#chat-title').textContent = '';
+    const cav = $('#chat-ava'); if (cav) { cav.hidden = true; cav.innerHTML = ''; }
     $('#chat-messages').innerHTML = '';
     const next = [...state.agents].sort((x, y) => (y.builtin ? 1 : 0) - (x.builtin ? 1 : 0))[0];
     if (next) await selectAgent(next.id);
@@ -235,6 +251,7 @@ async function selectAgent(id) {
   state.agent = agent;
   state.params = agent.params || {};
   $('#chat-title').textContent = agent.name;
+  syncChatAva(agent);
   renderAgents();
   renderSliders();
   renderSwitches(agent);
@@ -549,6 +566,7 @@ function bindTextField(el) {
       // 改名字：菜单列表 + 对话标题立即刷新，不等切智能体
       if (field === 'name') {
         $('#chat-title').textContent = agent.name;
+        syncChatAva(agent);
         renderAgents();
       }
       flashSaved(el);
@@ -1367,6 +1385,7 @@ function applyBg(bg) {
   layer.style.backgroundSize = '';
   layer.style.backgroundRepeat = 'no-repeat';
   layer.style.backgroundPosition = 'center';
+  let angle = 0;
   if (b.fit === 'fit-height') layer.style.backgroundSize = 'auto 100%';
   else if (b.fit === 'fit-width') layer.style.backgroundSize = '100% auto';
   else if (b.fit === 'stretch') layer.style.backgroundSize = '100% 100%';
@@ -1374,7 +1393,9 @@ function applyBg(bg) {
     const px = Number(b.tile) || 240;
     layer.style.backgroundSize = px + 'px auto';
     layer.style.backgroundRepeat = 'repeat';
+    angle = Number(b.angle) || 0; // 旋转只在平铺模式生效
   }
+  root.style.setProperty('--bg-angle', angle + 'deg');
   root.classList.add('bg-on');
 }
 async function saveBg(patch) {
@@ -1391,6 +1412,12 @@ function renderBgUI() {
   if (tile) { tile.value = Number(b.tile) || 240; const v = $('#bg-tile-val'); if (v) v.textContent = tile.value + 'px'; }
   const row = $('#bg-tile-row');
   if (row) row.style.display = (b.fit === 'tile' && b.file) ? 'flex' : 'none';
+  const angleEl = $('#bg-angle');
+  if (angleEl) angleEl.value = Number(b.angle) || 0;
+  const av = $('#bg-angle-val');
+  if (av) av.textContent = (Number(b.angle) || 0) + '\u00b0';
+  const arow = $('#bg-angle-row');
+  if (arow) arow.style.display = (b.fit === 'tile' && b.file) ? 'flex' : 'none';
 }
 
 // 元灵动了主题（theme_colors / theme_css / theme_delete）：重拉设置并立即生效，
@@ -1671,6 +1698,13 @@ function bindAddModelDialog() {
   });
   $('#bg-tile').addEventListener('change', async (e) => {
     await saveBg({ tile: Number(e.target.value) || 240 });
+  });
+  $('#bg-angle').addEventListener('input', (e) => {
+    const v = $('#bg-angle-val'); if (v) v.textContent = e.target.value + '\u00b0';
+    document.documentElement.style.setProperty('--bg-angle', e.target.value + 'deg'); // 实时预览
+  });
+  $('#bg-angle').addEventListener('change', async (e) => {
+    await saveBg({ angle: Number(e.target.value) || 0 });
   });
 
   // 从 SillyTavern 导入角色卡（PNG / JSON）

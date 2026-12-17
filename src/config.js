@@ -452,7 +452,11 @@ function listAgents() {
   if (!fs.existsSync(AGENTS_DIR)) return [];
   return fs.readdirSync(AGENTS_DIR)
     .filter((d) => fs.existsSync(path.join(AGENTS_DIR, d, 'agent.json')))
-    .map((d) => JSON.parse(fs.readFileSync(path.join(AGENTS_DIR, d, 'agent.json'), 'utf8')))
+    .map((d) => {
+      const meta = JSON.parse(fs.readFileSync(path.join(AGENTS_DIR, d, 'agent.json'), 'utf8'));
+      meta.has_avatar = fs.existsSync(path.join(AGENTS_DIR, d, 'avatar.png')); // PNG 卡导入的头像
+      return meta;
+    })
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
 }
 
@@ -544,13 +548,15 @@ function defaultSettings() {
 
 // 背景图设置清洗：文件名必须是本服务自己生成的形状；fit 只认四种；平铺大小 32-1024px
 function sanitizeBackground(raw) {
-  const out = { file: '', fit: 'fit-height', tile: 240 };
+  const out = { file: '', fit: 'fit-height', tile: 240, angle: 0 };
   if (!raw || typeof raw !== 'object') return out;
   const f = String(raw.file || '').trim();
   if (/^bg-\d+\.(png|jpg|jpeg|webp|gif|svg)$/.test(f)) out.file = f;
   if (['fit-height', 'fit-width', 'stretch', 'tile'].includes(raw.fit)) out.fit = raw.fit;
   const t = Number(raw.tile);
   if (Number.isFinite(t)) out.tile = Math.min(1024, Math.max(32, Math.round(t)));
+  const ang = Number(raw.angle);
+  if (Number.isFinite(ang)) out.angle = ((Math.round(ang) % 360) + 360) % 360; // 平铺旋转角度 0-359
   return out;
 }
 

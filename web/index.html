@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Rincy</title>
-<link rel="stylesheet" href="/style.css?v=2.0.0-snapshot11">
+<link rel="stylesheet" href="/style.css?v=2.0.0-snapshot12">
 </head>
 <body>
 <div class="app" id="app">
@@ -27,6 +27,7 @@
   <section class="chat">
     <header class="chat-head">
       <button class="icon-btn" id="btn-menu-toggle" title="收起/展开菜单" data-i18n-title="chat.toggle_menu_title">☰</button>
+      <span class="chat-ava" id="chat-ava" hidden></span>
       <span class="chat-title" id="chat-title"></span>
       <span class="dot dot-ok" id="chat-dot" title="正常" data-i18n-title="chat.status_ok"></span>
       <span class="spacer"></span>
@@ -438,8 +439,13 @@
     </div>
     <div id="bg-tile-row" style="display:none; margin-top:8px; gap:8px; align-items:center;">
       <span data-i18n="settings.bg_tile_size">平铺大小</span>
-      <input type="range" id="bg-tile" min="32" max="512" step="16" value="240" style="flex:1; max-width:220px;">
+      <input type="range" id="bg-tile" min="32" max="512" step="16" value="240" style="flex:1; max-width:180px;">
       <span id="bg-tile-val">240px</span>
+    </div>
+    <div id="bg-angle-row" style="display:none; margin-top:8px; gap:8px; align-items:center;">
+      <span data-i18n="settings.bg_angle">旋转角度</span>
+      <input type="range" id="bg-angle" min="0" max="355" step="5" value="0" style="flex:1; max-width:180px;">
+      <span id="bg-angle-val">0°</span>
     </div>
   </div>
   <div class="sett-section" data-zone="theme">
@@ -598,6 +604,6 @@ setTimeout(function () {
 }, 300);
 </script>
 <script>window.__RINCY_PAYLOAD_VERSION__ = "1.17.2";</script>
-<script src="/app.js?v=2.0.0-snapshot11"></script>
+<script src="/app.js?v=2.0.0-snapshot12"></script>
 </body>
 </html>

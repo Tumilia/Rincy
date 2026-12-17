@@ -1086,6 +1086,16 @@ const server = http.createServer(async (req, res) => {
             const firstLine = (s) => String(s || '').split('\n').map((x) => x.trim()).find(Boolean) || '';
             const shortDesc = (firstLine(card.creator_notes) || firstLine(card.description) || card.name).slice(0, 120);
             const meta = config.createAgent({ name: card.name, description: shortDesc });
+            // PNG 卡：整张卡图就是立绘，顺手存成头像
+            let hasAvatar = false;
+            const head = Buffer.concat(chunks).subarray(0, 8);
+            if (head.equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+              try {
+                fs.mkdirSync(config.agentDir(meta.id), { recursive: true });
+                fs.writeFileSync(path.join(config.agentDir(meta.id), 'avatar.png'), Buffer.concat(chunks));
+                hasAvatar = true;
+              } catch { /* 头像存不了不阻塞导入 */ }
+            }
             const patch = { soul_profile: soulProfile };
             if (card.post_history_instructions.trim()) patch.post_prompt = card.post_history_instructions.trim().slice(0, 2000);
             config.updateAgent(meta.id, patch);
@@ -1114,7 +1124,7 @@ const server = http.createServer(async (req, res) => {
               try { memory.appendHistory(dir, meta.name, greet.slice(0, 4000)); } catch { /* 存档失败不阻塞 */ }
             }
             config.ensureMetasoul();
-            sendJSON(res, 200, { ok: true, id: meta.id, name: meta.name, world: bookCount });
+            sendJSON(res, 200, { ok: true, id: meta.id, name: meta.name, world: bookCount, avatar: hasAvatar });
           } catch (e) {
             sendJSON(res, 400, { error: L('导入失败：', 'Import failed: ') + e.message });
           }
@@ -1239,6 +1249,18 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       sendJSON(res, 405, { error: L('方法不支持', 'Method not allowed') });
+      return;
+    }
+    // 头像（PNG 角色卡导入时落的图）：GET /api/agents/<id>/avatar
+    const avi = p.match(/^\/api\/agents\/([^/]+)\/avatar$/);
+    if (avi && req.method === 'GET') {
+      try {
+        const buf = fs.readFileSync(path.join(config.agentDir(avi[1]), 'avatar.png'));
+        const etag = '"' + require('crypto').createHash('md5').update(buf).digest('hex') + '"';
+        if (req.headers['if-none-match'] === etag) { res.writeHead(304, { ETag: etag }); res.end(); return; }
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': buf.length, ETag: etag, 'Cache-Control': 'private, max-age=300, must-revalidate' });
+        res.end(buf);
+      } catch { sendJSON(res, 404, { error: L('这个智能体没有头像', 'This agent has no avatar') }); }
       return;
     }
     // 世界书导入（带子路径，先于通用动作正则）：POST /api/agents/<id>/world/import
