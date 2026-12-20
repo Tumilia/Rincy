@@ -693,8 +693,30 @@ function addModel({ name, providerId, provider, baseUrl, apiKey, model }) {
   return meta;
 }
 
+// 按模型 id 列表整体替换某接口下的模型（DSH 式：接口是唯一编辑单元）。
+// id 能对上的保留原条目（agent.model_id 引用不断），新行新建，消失的删除并返回。
+function syncProviderModels(s, providerId, models) {
+  const old = (s.models || []).filter((m) => m.providerId === providerId);
+  const byModel = new Map(old.map((m) => [m.model, m]));
+  const list = [];
+  for (const r of (models || [])) {
+    const id = String(typeof r === 'string' ? r : (r && r.model) || '').trim();
+    if (!id) continue;
+    const prev = byModel.get(id);
+    list.push({
+      id: prev ? prev.id : 'model-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + list.length,
+      name: (prev && prev.name) || String((r && r.name) || id).trim(),
+      providerId,
+      model: id,
+    });
+  }
+  const gone = old.filter((m) => !list.some((x) => x.id === m.id)).map((m) => m.id);
+  s.models = [...(s.models || []).filter((m) => m.providerId !== providerId), ...list];
+  return gone;
+}
+
 // ── 接口（provider）CRUD：两级模型管理的上层 ──
-function addProvider({ name, baseUrl, apiKey, local }) {
+function addProvider({ name, baseUrl, apiKey, local, models }) {
   const s = readSettings();
   if (!Array.isArray(s.providers)) s.providers = [];
   const meta = {
@@ -705,8 +727,25 @@ function addProvider({ name, baseUrl, apiKey, local }) {
     local: local === true,
   };
   s.providers.push(meta);
-  writeSettings({ providers: s.providers });
+  let gone = [];
+  if (Array.isArray(models)) {
+    gone = syncProviderModels(s, meta.id, models);
+    writeSettings({ providers: s.providers, models: s.models });
+  } else {
+    writeSettings({ providers: s.providers });
+  }
+  if (gone.length) clearModelRefs(gone);
   return meta;
+}
+
+// 引用已删除模型的智能体回到自动选择
+function clearModelRefs(goneIds) {
+  const gone = new Set(goneIds);
+  for (const a of listAgents()) {
+    if (a.model_id && gone.has(a.model_id)) {
+      try { const meta = readAgent(a.id); if (meta) { meta.model_id = ''; writeAgent(a.id, meta); } } catch { /* 尽力而为 */ }
+    }
+  }
 }
 
 function updateProvider(id, patch) {
@@ -719,7 +758,14 @@ function updateProvider(id, patch) {
     if (patch.apiKey !== undefined) p.apiKey = String(patch.apiKey).trim();
     if (patch.local !== undefined) p.local = patch.local === true;
   }
-  writeSettings({ providers: s.providers });
+  let gone = [];
+  if (Array.isArray(patch.models)) {
+    gone = syncProviderModels(s, id, patch.models);
+    writeSettings({ providers: s.providers, models: s.models });
+  } else {
+    writeSettings({ providers: s.providers });
+  }
+  if (gone.length) clearModelRefs(gone);
   return p;
 }
 

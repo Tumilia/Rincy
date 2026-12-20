@@ -768,7 +768,7 @@ const COLOR_SETS = {
   },
   // snow：黑白打底 + 饱和度阶梯的浅蓝 —— 冷白面板、蓝灰文本、饱和天蓝主色
   'snow': {
-    name: 'Snow',
+    name: 'snow',
     vars: {
       '--bg-base': '#ffffff', '--bg-panel': '#f3f7fb',
       '--label-primary': '#0c1117', '--label-secondary': '#3d4c5c', '--label-tertiary': '#8296a9',
@@ -1239,38 +1239,45 @@ function openCsetEditor(cs) {
 function syncCsetSrcFromForm() {
   const ta = $('#cset-src');
   if (!ta || document.activeElement === ta) return;
-  const name = ($('#cset-name-input').value || '').trim();
-  const vars = {};
+  const lines = [];
   for (const [k] of COLOR_VAR_LABELS) {
     const input = $('#cset-' + k.slice(2));
-    vars[k] = input && input.value ? input.value : '#888888';
+    lines.push(k + ': ' + (input && input.value ? input.value : '#888888'));
   }
-  const obj = { name, vars };
-  if (editingCsetId) obj.id = editingCsetId;
-  ta.value = JSON.stringify(obj, null, 2);
+  ta.value = lines.join('\n');
 }
 
 // 源码 → 表单：解析成功写回颜色输入与名称；失败报错不动
 function applyCsetSrc() {
   const ta = $('#cset-src');
   const hint = $('#cset-src-hint');
-  let obj = null;
-  try { obj = JSON.parse(ta.value); } catch (e) { hint.textContent = t('theme.src_bad_json'); return false; }
-  if (!obj || typeof obj !== 'object' || !obj.vars || typeof obj.vars !== 'object') {
-    hint.textContent = t('theme.src_bad_shape'); return false;
+  const parsed = {};
+  let count = 0;
+  for (const line of String(ta.value || '').split('\n')) {
+    const m = line.match(/^\s*(--[\w-]+)\s*:\s*(.+?)\s*;?\s*$/);
+    if (!m) continue; // 空行/注释/其他内容跳过
+    parsed[m[1]] = m[2];
+    count++;
   }
-  if (obj.name) $('#cset-name-input').value = String(obj.name).slice(0, 24);
+  if (!count) { hint.textContent = t('theme.src_bad_shape'); return false; }
   for (const [k] of COLOR_VAR_LABELS) {
     const input = $('#cset-' + k.slice(2));
     if (!input) continue;
-    const v = obj.vars[k];
-    input.value = (typeof v === 'string' && v.trim()) ? v.trim() : '#888888';
+    const v = parsed[k];
+    if (v !== undefined) input.value = v; // 没写的行保留表单现值
   }
-  // 颜色输入只认 #rrggbb：非法值浏览器会拒绝并保留原值，如实反映到源码框
   hint.textContent = t('theme.src_applied');
   clearTimeout(hint._t); hint._t = setTimeout(() => { hint.textContent = ''; }, 2000);
   syncCsetSrcFromForm();
   return true;
+}
+
+// 编辑面板预览：把表单当前值（未保存的改动也算）临时刷到页面上看效果
+function previewCsetForm() {
+  for (const [k] of COLOR_VAR_LABELS) {
+    const input = $('#cset-' + k.slice(2));
+    if (input && input.value) document.documentElement.style.setProperty(k, input.value);
+  }
 }
 
 function copyCsetSrc() {
@@ -1285,6 +1292,7 @@ function copyCsetSrc() {
 function closeCsetEditor() {
   $('#cset-editor').classList.remove('open');
   editingCsetId = null;
+  applyTheme((state.settings && state.settings.theme) || {}); // 取消/关面板：从预览恢复到已保存的样子
 }
 
 function saveCsetEditor() {
@@ -1456,18 +1464,18 @@ function renderModelList() {
     empty.textContent = t('models.empty');
     box.append(empty);
   }
-  const byId = new Map(provs.map((p) => [p.id, p]));
   for (const p of provs) {
+    const mine = models.filter((m) => m.providerId === p.id);
     const head = document.createElement('div');
     head.className = 'model-item prov-head';
     const info = document.createElement('div');
     info.className = 'model-info';
     const nm = document.createElement('div');
     nm.className = 'model-name';
-    nm.textContent = '🗂 ' + (p.name || t('system.unnamed')) + (p.local ? '（' + t('system.local') + '）' : '');
+    nm.textContent = '🗂 ' + (p.name || t('system.unnamed')) + (p.local ? '（' + t('system.local') + '）' : '') + ' · ' + t('provdlg.n_models', { n: mine.length });
     const sub = document.createElement('div');
     sub.className = 'model-sub';
-    sub.textContent = p.baseUrl || '';
+    sub.textContent = mine.map((m) => m.model).join('　');
     info.append(nm, sub);
     const edit = document.createElement('button');
     edit.className = 'icon-btn'; edit.style.marginLeft = 'auto'; edit.textContent = '✎'; edit.title = t('common.edit');
@@ -1475,8 +1483,7 @@ function renderModelList() {
     const del = document.createElement('button');
     del.className = 'icon-btn'; del.textContent = '×'; del.title = t('common.delete');
     del.addEventListener('click', async () => {
-      const n = models.filter((m) => m.providerId === p.id).length;
-      if (!confirm(t('provdlg.del_confirm', { name: p.name || '', n }))) return;
+      if (!confirm(t('provdlg.del_confirm', { name: p.name || '', n: mine.length }))) return;
       try {
         await api('/api/providers/' + encodeURIComponent(p.id), { method: 'DELETE' });
         await reloadSettings(); renderModelList(); renderAgentModel();
@@ -1484,44 +1491,13 @@ function renderModelList() {
     });
     head.append(info, edit, del);
     box.append(head);
-    for (const m of models.filter((m) => m.providerId === p.id)) {
-      const row = document.createElement('div');
-      row.className = 'model-item model-child';
-      const minfo = document.createElement('div');
-      minfo.className = 'model-info';
-      const mnm = document.createElement('div');
-      mnm.className = 'model-name';
-      mnm.textContent = '· ' + (m.name || m.model || t('system.unnamed'));
-      const msub = document.createElement('div');
-      msub.className = 'model-sub';
-      msub.textContent = m.model || '';
-      minfo.append(mnm, msub);
-      const medit = document.createElement('button');
-      medit.className = 'icon-btn'; medit.style.marginLeft = 'auto'; medit.textContent = '✎'; medit.title = t('common.edit');
-      medit.addEventListener('click', () => openEditModelDialog(m));
-      const mdel = document.createElement('button');
-      mdel.className = 'icon-btn'; mdel.textContent = '×'; mdel.title = t('common.delete');
-      mdel.addEventListener('click', async () => {
-        if (!confirm(t('common.confirm_delete_model'))) return;
-        try {
-          await api('/api/models/' + encodeURIComponent(m.id), { method: 'DELETE' });
-          await reloadSettings(); renderModelList(); renderAgentModel();
-        } catch (e) { alert(e.message); }
-      });
-      row.append(minfo, medit, mdel);
-      box.append(row);
-    }
   }
-  // 底部：添加接口 / 添加模型
   const addRow = document.createElement('div');
   addRow.style.cssText = 'display:flex; gap:8px; margin-top:8px;';
   const addProv = document.createElement('button');
-  addProv.className = 'pill-btn small ghost'; addProv.textContent = t('provdlg.add');
+  addProv.className = 'pill-btn small'; addProv.textContent = t('provdlg.add');
   addProv.addEventListener('click', () => openProviderDialog(null));
-  const addModel = document.createElement('button');
-  addModel.className = 'pill-btn small'; addModel.textContent = t('modeldlg.add');
-  addModel.addEventListener('click', () => openAddModelDialog());
-  addRow.append(addProv, addModel);
+  addRow.append(addProv);
   box.append(addRow);
 }
 
@@ -1532,62 +1508,10 @@ async function reloadSettings() {
 
 
 
-let amEditId = null; // null = 添加模式；非 null = 正在编辑的模型 id
 
-function openEditModelDialog(m) {
-  amEditId = m.id;
-  $('#am-title').textContent = t('modeldlg.edit');
-  fillProviderSelect(m.providerId);
-  $('#am-name').value = m.name || '';
-  $('#am-model').value = m.model || '';
-  $('#add-model-dialog').showModal();
-}
 
-function openAddModelDialog() {
-  amEditId = null;
-  $('#am-title').textContent = t('modeldlg.add');
-  fillProviderSelect(null);
-  $('#am-name').value = ''; $('#am-model').value = ''; $('#am-model-list').innerHTML = '';
-  $('#add-model-dialog').showModal();
-}
 
-// 模型弹窗里的接口下拉：默认选中第一个（或指定项）
-function fillProviderSelect(sel) {
-  const el = $('#am-provider-id');
-  const provs = (state.settings && state.settings.providers) || [];
-  el.innerHTML = '';
-  for (const p of provs) {
-    const o = document.createElement('option');
-    o.value = p.id;
-    o.textContent = (p.name || t('system.unnamed')) + '（' + (p.baseUrl || '') + '）';
-    el.append(o);
-  }
-  el.value = sel || (provs[0] && provs[0].id) || '';
-}
 
-async function saveNewModel() {
-  const name = $('#am-name').value.trim();
-  const providerId = $('#am-provider-id').value;
-  const model = $('#am-model').value.trim();
-  if (!providerId) { alert(t('provdlg.need_provider')); return; }
-  if (!model) { alert(t('modeldlg.need_model')); return; }
-  if (amEditId) {
-    await api(`/api/models/${encodeURIComponent(amEditId)}`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, providerId, model }),
-    });
-  } else {
-    await api('/api/models', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, providerId, model }),
-    });
-  }
-  amEditId = null;
-  await reloadSettings();
-  renderModelList();
-  renderAgentModel();
-  $('#add-model-dialog').close();
-}
 
 // ── 接口（provider）弹窗 ──
 let pdEditId = null;
@@ -1598,6 +1522,9 @@ function openProviderDialog(p) {
   $('#pd-base').value = p ? (p.baseUrl || '') : '';
   $('#pd-key').value = p ? (p.apiKey || '') : '';
   $('#pd-preset').value = '';
+  // DSH 式：模型列表就是接口的一部分，一行一个模型 id
+  const mine = ((state.settings && state.settings.models) || []).filter((m) => m.providerId === (p && p.id));
+  $('#pd-models').value = mine.map((m) => m.model).join('\n');
   $('#provider-dialog').showModal();
 }
 
@@ -1605,17 +1532,19 @@ async function saveProvider() {
   const name = $('#pd-name').value.trim();
   const baseUrl = $('#pd-base').value.trim();
   const apiKey = $('#pd-key').value.trim();
+  const models = $('#pd-models').value.split('\n').map((s) => s.trim()).filter(Boolean);
   if (!baseUrl) { alert(t('provdlg.need_base')); return; }
+  if (!models.length) { alert(t('provdlg.need_model')); return; }
   try {
     if (pdEditId) {
       await api('/api/providers/' + encodeURIComponent(pdEditId), {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, baseUrl, apiKey }),
+        body: JSON.stringify({ name, baseUrl, apiKey, models }),
       });
     } else {
       await api('/api/providers', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, baseUrl, apiKey }),
+        body: JSON.stringify({ name, baseUrl, apiKey, models }),
       });
     }
     pdEditId = null;
@@ -1726,6 +1655,7 @@ function bindSettingsDialog() {
   $('#cset-name-input').addEventListener('input', syncCsetSrcFromForm);
   $('#btn-cset-src-copy').addEventListener('click', copyCsetSrc);
   $('#btn-cset-src-apply').addEventListener('click', () => { if (applyCsetSrc()) saveCsetEditor(); });
+  $('#btn-cset-preview').addEventListener('click', previewCsetForm);
   // 主题：自定义主色（只覆盖当前颜色集的 accent）
   $('#theme-custom-chec').addEventListener('change', () => {
     if ($('#theme-custom-chec').checked) {
@@ -1858,11 +1788,7 @@ $('#btn-exp-go').addEventListener('click', async () => {
 }
 
 function bindAddModelDialog() {
-  $('#btn-add-model').addEventListener('click', () => {
-    const provs = (state.settings && state.settings.providers) || [];
-    if (provs.length) openAddModelDialog();
-    else openProviderDialog(null); // 还没有任何接口：第一步先建接口
-  });
+  $('#btn-add-model').addEventListener('click', () => openProviderDialog(null));
   // 导出智能体（tar，不压缩）
   $('#btn-export-agents').addEventListener('click', async () => {
     try {
@@ -1994,7 +1920,7 @@ function bindAddModelDialog() {
     e.target.value = '';
   });
 
-  // ---------- 接口 / 模型（两级）----------
+  // ---------- 接口 / 模型（DSH 式：接口是唯一编辑单元）----------
   // 接口弹窗：模板选择 → 预填接口地址（全部字段仍可手改）
   $('#pd-preset').addEventListener('change', (e) => {
     const opt = e.target.selectedOptions[0];
@@ -2002,23 +1928,22 @@ function bindAddModelDialog() {
     if (opt && opt.value && !$('#pd-name').value.trim()) $('#pd-name').value = (opt.textContent || '').trim();
   });
   $('#btn-pd-save').addEventListener('click', () => saveProvider().catch((err) => alert(err.message)));
-  // 模型弹窗：获取可用模型（用所选接口的地址与密钥，服务端代理绕 CORS）
-  $('#btn-am-fetch').addEventListener('click', async () => {
-    const p = (state.settings && state.settings.providers || []).find((x) => x.id === $('#am-provider-id').value);
-    if (!p || !p.baseUrl) { alert(t('provdlg.need_provider')); return; }
-    const btn = $('#btn-am-fetch');
+  // 获取可用模型：用表单里的地址与密钥（服务端代理绕 CORS），结果一行一个填回列表
+  $('#btn-pd-fetch').addEventListener('click', async () => {
+    const baseUrl = $('#pd-base').value.trim();
+    if (!baseUrl) { alert(t('provdlg.need_base')); return; }
+    const btn = $('#btn-pd-fetch');
     btn.disabled = true;
     try {
       const r = await api('/api/models/fetch', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ baseUrl: p.baseUrl, apiKey: p.apiKey }),
+        body: JSON.stringify({ baseUrl, apiKey: $('#pd-key').value.trim() }),
       });
       const ids = (r && r.models) || [];
-      $('#am-model-list').innerHTML = ids.map((m) => '<option value="' + String(m).replace(/"/g, '') + '">').join('');
+      if (ids.length) $('#pd-models').value = ids.join('\n');
       toast(t('modeldlg.fetched', { n: ids.length }));
     } catch (err) { alert(err.message); } finally { btn.disabled = false; }
   });
-  $('#btn-am-save').addEventListener('click', () => saveNewModel().catch((e) => alert(e.message)));
 }
 
 // ---------- 重生成 / 改上一条（聊天操作行） ----------

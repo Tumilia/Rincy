@@ -405,6 +405,10 @@ resmgr.deleted = 已删除「{name}」
 resmgr.saved = 已保存「{name}」
 resmgr.failed = 保存失败：{msg}
 common.copied = 已复制
-theme.set.shadowOf = 暗影
-theme.set.snow = 雪原
 theme.preview = 预览（再点一次恢复）
+provdlg.models_title = 模型列表（一行一个模型 id）
+provdlg.models_ph = deepseek-chat
+deepseek-reasoner
+provdlg.need_model = 至少要有一个模型
+provdlg.n_models = {n} 个模型
+settings.add_provider = ＋ 添加接口
