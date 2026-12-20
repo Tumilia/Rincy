@@ -712,7 +712,7 @@ const COLOR_SETS = {
     },
   },
   'midnight': {
-    name: '午夜',
+    name: 'midnight',
     vars: {
       '--bg-base': '#0b1020', '--bg-panel': '#131a2e',
       '--label-primary': '#e6ebff', '--label-secondary': '#9aa7d0', '--label-tertiary': '#5f6c96',
@@ -784,7 +784,7 @@ const COLOR_SETS = {
     },
   },
   'sakura': {
-    name: '樱花',
+    name: 'sakura',
     vars: {
       '--bg-base': '#fff7f9', '--bg-panel': '#fdeef2',
       '--label-primary': '#43302e', '--label-secondary': '#8c6f6d', '--label-tertiary': '#b39a98',

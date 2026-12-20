@@ -686,6 +686,19 @@ html.bg-on #bg-layer { display: block; }
 .dsm-candidate:hover { background: color-mix(in srgb, var(--label-primary) 6%, transparent); }
 .dsm-candidateId { font-family: ui-monospace, monospace; font-size: 12px; color: var(--label-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* 获取可用模型：弹窗内列表与文字一律左对齐 */
-.dsm-fetchDialog, .dsm-fetchDialog * { text-align: left; }
-.dsm-fetchDialog .dsm-dialogTitle, .dsm-fetchDialog .dsm-dialogBody { text-align: left; }
+/* 获取可用模型：弹窗与模型目录所有文字/行强左对齐（text-align + flex 主轴） */
+.dsm-fetchDialog, .dsm-fetchDialog *,
+.dsm-modelCatalog, .dsm-modelCatalog *,
+.dsm-modelList, .dsm-modelList *,
+.dsm-candidateList, .dsm-candidateList * {
+  text-align: left;
+  justify-content: flex-start;
+}
+.dsm-fetchDialog .dsm-candidateList,
+.dsm-fetchDialog .dsm-candidate,
+.dsm-fetchDialog .dsm-candidateId,
+.dsm-fetchDialog .dsm-modelEmpty {
+  text-align: left;
+}
+.dsm-fetchDialog .dsm-candidateToolbar { text-align: left; }
+.dsm-fetchDialog .dsm-candidateId { margin-right: auto; }
