@@ -405,3 +405,6 @@ resmgr.deleted = 已删除「{name}」
 resmgr.saved = 已保存「{name}」
 resmgr.failed = 保存失败：{msg}
 common.copied = 已复制
+theme.set.shadowOf = 暗影
+theme.set.snow = 雪原
+theme.preview = 预览（再点一次恢复）

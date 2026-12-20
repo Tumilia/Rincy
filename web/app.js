@@ -7,7 +7,9 @@ const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);
 const app = $('#app');
 
-const state = { agents: [], currentId: null, paramDefs: [], settings: null, params: {}, agent: null };
+const state = {
+  previewSet: null, // 颜色集预览中的 id（只临时应用，不落保存）
+  agents: [], currentId: null, paramDefs: [], settings: null, params: {}, agent: null };
 
 // ---------- i18n：.lang 语言包（内置 zh-CN/en-US + 用户导入） ----------
 // 字典 = 当前语言覆盖 + en-US 打底；缺键回落英文，再回落键名。
@@ -754,6 +756,26 @@ const COLOR_SETS = {
       '--dot-run': '#07C160',
     },
   },
+  // shadowOf：用户指定的琥珀暗影四色 —— 纯黑底、暗金棕面板、琥珀主色、暖米文本
+  'shadowOf': {
+    name: 'shadowOf',
+    vars: {
+      '--bg-base': '#000000', '--bg-panel': '#131105',
+      '--label-primary': '#FFD9AF', '--label-secondary': '#b3987b', '--label-tertiary': '#7a6853',
+      '--border-light': '#26220d', '--border-medium': '#4F4800',
+      '--accent': '#B86600',
+    },
+  },
+  // snow：黑白打底 + 饱和度阶梯的浅蓝 —— 冷白面板、蓝灰文本、饱和天蓝主色
+  'snow': {
+    name: 'Snow',
+    vars: {
+      '--bg-base': '#ffffff', '--bg-panel': '#f3f7fb',
+      '--label-primary': '#0c1117', '--label-secondary': '#3d4c5c', '--label-tertiary': '#8296a9',
+      '--border-light': '#e8eef4', '--border-medium': '#d3dfe9',
+      '--accent': '#2e7fd6',
+    },
+  },
   'sakura': {
     name: '樱花',
     vars: {
@@ -1126,7 +1148,24 @@ function csetCard(cs, id, active, isCustom) {
   label.className = 'cset-name';
   label.textContent = (isCustom ? cs.name : (t('theme.set.' + id) || cs.name));
   card.append(ball, label);
-  card.addEventListener('click', () => saveTheme({ set: id }));
+  card.addEventListener('click', () => { state.previewSet = null; saveTheme({ set: id }); });
+  // 预览：临时应用不上保存；预览中再点 = 恢复当前保存的颜色集
+  const prev = document.createElement('span');
+  prev.className = 'cset-act';
+  prev.textContent = '👁';
+  prev.title = t('theme.preview');
+  prev.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const th = (state.settings && state.settings.theme) || {};
+    if (state.previewSet === id) {
+      state.previewSet = null;
+      applyTheme(th);
+    } else {
+      state.previewSet = id;
+      applyTheme({ set: id, accent: th.accent });
+    }
+  });
+  card.insertAdjacentElement('beforeend', prev);
   if (isCustom) {
     const edit = document.createElement('span');
     edit.className = 'cset-act';
@@ -1492,10 +1531,6 @@ async function reloadSettings() {
 }
 
 
- {
-  $('#pd-base').value = base || $('#pd-base').value;
-  $('#pd-name').value = name || $('#pd-name').value;
-}
 
 let amEditId = null; // null = 添加模式；非 null = 正在编辑的模型 id
 

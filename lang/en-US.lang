@@ -405,3 +405,6 @@ resmgr.deleted = Deleted "{name}"
 resmgr.saved = Saved "{name}"
 resmgr.failed = Save failed: {msg}
 common.copied = Copied
+theme.set.shadowOf = Shadow
+theme.set.snow = Snow
+theme.preview = Preview (click again to restore)
