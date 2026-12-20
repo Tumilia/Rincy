@@ -341,6 +341,7 @@ function renderSwitches(agent) {
   $('#sw-deep-think').checked = !(agent.thinking && agent.thinking.enabled === false);
   $('#sw-web-search').checked = !!(agent.websearch && agent.websearch.enabled === true);
   const rm = $('#btn-reset-metasoul'); if (rm) rm.hidden = !agent.builtin; // 只有元灵显示重置
+  const db = $('#btn-del-agent'); if (db) db.hidden = !!agent.builtin; // 元灵不能删
 }
 
 // 聊天框下方的快速开关（与抽屉里的开关同一份状态：agent.thinking/websearch）
@@ -541,6 +542,12 @@ function renderTextFields(agent) {
     if (k in v) el.value = v[k];
   });
   syncPromptPreset(a);
+  // 介绍（info.md）：只给用户看，独立存取
+  const infoEl = $('#tf-info');
+  if (infoEl) {
+    infoEl.value = '';
+    api(`/api/agents/${a.id}/info`).then((d) => { infoEl.value = (d && d.md) || ''; }).catch(() => {});
+  }
 }
 
 function flashSaved(el) {
@@ -1566,6 +1573,10 @@ function bindSettingsDialog() {
   });
 }
 
+// ---------- 导出智能体：普通 / 交接 / 归档 ----------
+const expState = { agentId: null, mode: 'normal' };
+const EXP_DESC = { normal: 'exp.desc_normal', handover: 'exp.desc_handover', archive: 'exp.desc_archive' };
+
 function ensureExportDialog() {
   let d = $('#export-mode-dialog');
   if (!d) {
@@ -1678,6 +1689,163 @@ $('#btn-exp-go').addEventListener('click', async () => {
     $('#export-mode-dialog').close();
   } catch (err) { alert(err.message); } finally { btn.disabled = false; }
 });
+}
+
+
+// ---------- 设置页杂项绑定（snapshot17 重写模型区时从旧 bindAddModelDialog 拆出还原） ----------
+function bindSettingsExtras() {
+  // 全量导出智能体（tar，不压缩）
+  $('#btn-export-agents').addEventListener('click', async () => {
+    try {
+      const base = (typeof apiBase === 'function') ? apiBase() : '';
+      const res = await fetch(base + '/api/agents/export');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const blob = await res.blob();
+      const cd = res.headers.get('content-disposition') || '';
+      const fm = cd.match(/filename="?([^";]+)"?/);
+      const fname = (fm && fm[1]) || ('rincy-agents-' + new Date().toISOString().slice(0, 10) + '.tar');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = fname;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    } catch (e) { alert(t('common.export_fail', { e: e.message })); }
+  });
+  // 全量备份：导出（默认加密，密码可改）
+  $('#btn-backup-export').addEventListener('click', async () => {
+    try {
+      const base = (typeof apiBase === 'function') ? apiBase() : '';
+      const pass = ($('#backup-pass') || {}).value || '';
+      const res = await fetch(base + '/api/backup/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pass }) });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || ('HTTP ' + res.status));
+      const blob = new Blob([JSON.stringify(json, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'rincy-full-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    } catch (e) { alert(t('common.export_fail', { e: e.message })); }
+  });
+  // 全量备份：恢复（整库覆盖，先确认）
+  $('#btn-backup-import').addEventListener('click', () => $('#backup-file').click());
+  $('#backup-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      let env;
+      try { env = JSON.parse(text); } catch { throw new Error(t('settings.backup_bad_file')); }
+      if (!confirm(t('settings.backup_confirm'))) { e.target.value = ''; return; }
+      const base = (typeof apiBase === 'function') ? apiBase() : '';
+      const pass = ($('#backup-pass') || {}).value || '';
+      const res = await fetch(base + '/api/backup/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...env, password: pass }) });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || ('HTTP ' + res.status));
+      alert(t('settings.backup_ok', { n: json.restored || 0 }));
+      location.reload();
+    } catch (err) { alert(t('common.import_fail', { e: err.message })); }
+    e.target.value = '';
+  });
+  // 导入智能体
+  $('#btn-import-agents').addEventListener('click', () => $('#import-agents-file').click());
+  $('#import-agents-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const base = (typeof apiBase === 'function') ? apiBase() : '';
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch(base + '/api/agents/import', { method: 'POST', body: fd });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || ('HTTP ' + res.status));
+      alert(t('common.import_ok', { n: json.imported || 0 }));
+      location.reload();
+    } catch (err) { alert(t('common.import_fail', { e: err.message })); }
+    e.target.value = '';
+  });
+  // 从 SillyTavern 导入角色卡（PNG / JSON）
+  $('#btn-import-st').addEventListener('click', () => $('#import-st-file').click());
+  $('#import-st-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const base = (typeof apiBase === 'function') ? apiBase() : '';
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch(base + '/api/agents/import-st', { method: 'POST', body: fd });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || ('HTTP ' + res.status));
+      alert(t('st.import_ok', { name: json.name || '' }));
+      location.reload();
+    } catch (err) { alert(t('common.import_fail', { e: err.message })); }
+    e.target.value = '';
+  });
+  // ---------- 背景图控件 ----------
+  $('#btn-bg-upload').addEventListener('click', () => $('#bg-file').click());
+  $('#bg-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const base = (typeof apiBase === 'function') ? apiBase() : '';
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch(base + '/api/bg/upload', { method: 'POST', body: fd });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || ('HTTP ' + res.status));
+      state.settings = json.background ? { ...(state.settings || {}), background: json.background } : state.settings;
+      applyBg(json.background);
+      alert(t('settings.bg_ok'));
+    } catch (err) { alert(t('common.import_fail', { e: err.message })); }
+    e.target.value = '';
+  });
+  $('#btn-bg-clear').addEventListener('click', async () => {
+    try { await api('/api/bg/clear', { method: 'POST' }); } catch { /* 服务端已尽力 */ }
+    state.settings = { ...(state.settings || {}), background: { file: '', fit: 'fit-height', tile: 240 } };
+    applyBg(state.settings.background);
+    alert(t('settings.bg_cleared'));
+  });
+  $('#bg-fit').addEventListener('change', async (e) => {
+    await saveBg({ fit: e.target.value });
+    renderBgUI();
+  });
+  $('#bg-tile').addEventListener('input', (e) => {
+    const v = $('#bg-tile-val'); if (v) v.textContent = e.target.value + 'px';
+  });
+  $('#bg-tile').addEventListener('change', async (e) => {
+    await saveBg({ tile: Number(e.target.value) || 240 });
+  });
+  $('#bg-angle').addEventListener('input', (e) => {
+    const v = $('#bg-angle-val'); if (v) v.textContent = e.target.value + '\u00b0';
+    document.documentElement.style.setProperty('--bg-angle', e.target.value + 'deg'); // 实时预览
+  });
+  $('#bg-angle').addEventListener('change', async (e) => {
+    await saveBg({ angle: Number(e.target.value) || 0 });
+  });
+  // ---------- 介绍（info.md，仅用户可见） ----------
+  const infoEl = $('#tf-info');
+  if (infoEl) {
+    infoEl.addEventListener('blur', async () => {
+      if (!state.currentId) return;
+      try {
+        await api(`/api/agents/${state.currentId}/info`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ md: infoEl.value }),
+        });
+        flashSaved(infoEl);
+      } catch (err) { alert(t('common.import_fail', { e: err.message })); }
+    });
+  }
+  // ---------- 操作栏：删除智能体（元灵隐藏） ----------
+  const delBtn = $('#btn-del-agent');
+  if (delBtn) {
+    delBtn.addEventListener('click', () => {
+      const a = state.agent;
+      if (!a) return;
+      deleteAgentItem(a).catch((err) => alert(err.message));
+    });
+  }
 }
 
 async function reloadSettings() {
@@ -2834,6 +3002,7 @@ async function init() {
   bindResetMetasoul();
   bindForkAgent();
   bindSettingsDialog();
+  bindSettingsExtras();
   bindEngineDialog();
   // 设置页分区切换
   $$('#sett-tabs .sett-tab').forEach((b) => b.addEventListener('click', () => showSettingsZone(b.dataset.zone)));

@@ -685,3 +685,7 @@ html.bg-on #bg-layer { display: block; }
 .dsm-candidate { align-items: center; border-radius: 6px; cursor: pointer; display: flex; gap: 8px; padding: 5px 8px; }
 .dsm-candidate:hover { background: color-mix(in srgb, var(--label-primary) 6%, transparent); }
 .dsm-candidateId { font-family: ui-monospace, monospace; font-size: 12px; color: var(--label-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 获取可用模型：弹窗内列表与文字一律左对齐 */
+.dsm-fetchDialog, .dsm-fetchDialog * { text-align: left; }
+.dsm-fetchDialog .dsm-dialogTitle, .dsm-fetchDialog .dsm-dialogBody { text-align: left; }

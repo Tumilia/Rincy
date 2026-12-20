@@ -448,3 +448,7 @@ mdl.fetchDeselectAll = Deselect all
 mdl.fetchAdopt = Add selected
 mdl.cancel = Cancel
 mdl.close = Close
+fold.actions = Actions
+agent.del_agent = 🗑 Delete agent
+info.title = Info (only you)
+info.tip = Stored as info.md, never enters the prompt; forking updates the name only and leaves identity.md untouched.

@@ -449,3 +449,7 @@ mdl.fetchDeselectAll = 取消全选
 mdl.fetchAdopt = 添加所选
 mdl.cancel = 取消
 mdl.close = 关闭
+fold.actions = 操作
+agent.del_agent = 🗑 删除智能体
+info.title = 介绍（仅你可见）
+info.tip = 存在这个智能体的 info.md 里，不会进入对话提示词；分支时只更新名字，不改动 identity.md。

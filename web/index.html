@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Rincy</title>
-<link rel="stylesheet" href="/style.css?v=2.0.0-snapshot18">
+<link rel="stylesheet" href="/style.css?v=2.0.0-snapshot19">
 </head>
 <body>
 <div class="app" id="app">
@@ -270,6 +270,12 @@
             <textarea id="tf-soul" data-textfield="soul" rows="4" placeholder="大段角色设定…" data-i18n-ph="identity.soul_ph"></textarea>
             <span class="saved-hint" aria-live="polite"></span>
           </div>
+          <div class="field">
+            <label class="field-label" for="tf-info" data-i18n="info.title">介绍（仅你可见）</label>
+            <textarea id="tf-info" rows="4" placeholder="名字和介绍的任意 markdown 文本——只给用户看，模型不会读到"></textarea>
+            <span class="field-tip" data-i18n="info.tip">存在这个智能体的 info.md 里，不会进入对话提示词；分支时只更新名字，不改动 identity.md。</span>
+            <span class="saved-hint" aria-live="polite"></span>
+          </div>
         </div>
       </details>
 
@@ -309,7 +315,15 @@
           <label class="switch-row"><input type="checkbox" id="sw-web-search"> <span data-i18n="perm.web_search">联网搜索（可搜索、可打开网页）</span></label>
           <button class="pill-btn ghost" id="btn-view-config" data-i18n="perm.view_files">查看原始配置文件</button>
           <button class="pill-btn ghost" id="btn-reset-metasoul" data-i18n="perm.reset_metasoul" hidden>重置元灵（恢复出厂）</button>
+        </div>
+      </details>
+
+      <!-- 操作（默认折叠）：分支 / 删除等智能体级动作 -->
+      <details class="fold">
+        <summary data-i18n="fold.actions">操作</summary>
+        <div class="fold-inner">
           <button class="pill-btn ghost" id="btn-fork-agent" data-i18n="perm.fork">⎇ 分支此智能体</button>
+          <button class="pill-btn ghost" id="btn-del-agent" data-i18n="agent.del_agent">🗑 删除智能体</button>
         </div>
       </details>
 
@@ -601,6 +615,6 @@ setTimeout(function () {
 }, 300);
 </script>
 <script>window.__RINCY_PAYLOAD_VERSION__ = ((document.querySelector('link[href*="style.css?v="]') || {}).href || '').split('?v=')[1] || 'dev';</script>
-<script src="/app.js?v=2.0.0-snapshot18"></script>
+<script src="/app.js?v=2.0.0-snapshot19"></script>
 </body>
 </html>

@@ -1390,7 +1390,7 @@ const server = http.createServer(async (req, res) => {
       req.pipe(busboy);
       return;
     }
-    const m = p.match(/^\/api\/agents\/([^/]+)(\/(history|params|memory-warden|behavior|flags|catchphrases|files|clear|text-fields|model|reset|fork|variant|prompt|world|usage))?$/);
+    const m = p.match(/^\/api\/agents\/([^/]+)(\/(history|params|memory-warden|behavior|flags|catchphrases|files|clear|text-fields|model|reset|fork|variant|prompt|world|usage|info))?$/);
     if (m) {
       const id = decodeURIComponent(m[1]);
       const action = m[3] || null;
@@ -1569,6 +1569,18 @@ const server = http.createServer(async (req, res) => {
         // 清空聊天记录（不删人设）
         memory.clearHistory(config.agentDir(id), meta);
         sendJSON(res, 200, { ok: true });
+        return;
+      }
+      if (action === 'info' && req.method === 'GET') {
+        // 用户名片 info.md：只给前端展示，不进提示词
+        sendJSON(res, 200, { ok: true, md: config.readAgentInfo(id) });
+        return;
+      }
+      if (action === 'info' && req.method === 'POST') {
+        let body;
+        try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
+        try { config.writeAgentInfo(id, body.md); sendJSON(res, 200, { ok: true }); }
+        catch (e) { sendJSON(res, 400, { error: e.message }); }
         return;
       }
       if (action === 'fork' && req.method === 'POST') {
