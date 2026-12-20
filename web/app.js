@@ -652,7 +652,7 @@ function renderAgentModel() {
       const o = document.createElement('option');
       o.value = m.id;
       const p = provMap.get(m.providerId);
-      o.textContent = (p && p.local ? t('system.local_short') : t('system.cloud_short')) + (m.name || m.model || m.id);
+      o.textContent = (p ? p.name + ' · ' : '') + (m.name || m.model || m.id);
       sel.append(o);
     }
   }
@@ -1146,7 +1146,7 @@ function csetCard(cs, id, active, isCustom) {
   ball.style.borderColor = cs.vars['--border-medium'];
   const label = document.createElement('span');
   label.className = 'cset-name';
-  label.textContent = (isCustom ? cs.name : (t('theme.set.' + id) || cs.name));
+  label.textContent = cs.name || id; // 色集无需 i18n：直接显示 name
   card.append(ball, label);
   card.addEventListener('click', () => { state.previewSet = null; saveTheme({ set: id }); });
   // 预览：临时应用不上保存；预览中再点 = 恢复当前保存的颜色集
@@ -1453,498 +1453,339 @@ function bindEngineDialog() {
   $('#btn-ae-save').addEventListener('click', () => saveEngine().catch((e) => alert(e.message)));
 }
 
-function renderModelList() {
-  const box = $('#model-list');
-  box.innerHTML = '';
-  const provs = (state.settings && state.settings.providers) || [];
-  const models = (state.settings && state.settings.models) || [];
-  if (!provs.length) {
-    const empty = document.createElement('div');
-    empty.className = 'model-empty';
-    empty.textContent = t('models.empty');
-    box.append(empty);
-  }
-  for (const p of provs) {
-    const mine = models.filter((m) => m.providerId === p.id);
-    const head = document.createElement('div');
-    head.className = 'model-item prov-head';
-    const info = document.createElement('div');
-    info.className = 'model-info';
-    const nm = document.createElement('div');
-    nm.className = 'model-name';
-    nm.textContent = '🗂 ' + (p.name || t('system.unnamed')) + (p.local ? '（' + t('system.local') + '）' : '') + ' · ' + t('provdlg.n_models', { n: mine.length });
-    const sub = document.createElement('div');
-    sub.className = 'model-sub';
-    sub.textContent = mine.map((m) => m.model).join('　');
-    info.append(nm, sub);
-    const edit = document.createElement('button');
-    edit.className = 'icon-btn'; edit.style.marginLeft = 'auto'; edit.textContent = '✎'; edit.title = t('common.edit');
-    edit.addEventListener('click', () => openProviderDialog(p));
-    const del = document.createElement('button');
-    del.className = 'icon-btn'; del.textContent = '×'; del.title = t('common.delete');
-    del.addEventListener('click', async () => {
-      if (!confirm(t('provdlg.del_confirm', { name: p.name || '', n: mine.length }))) return;
-      try {
-        await api('/api/providers/' + encodeURIComponent(p.id), { method: 'DELETE' });
-        await reloadSettings(); renderModelList(); renderAgentModel();
-      } catch (e) { alert(e.message); }
-    });
-    head.append(info, edit, del);
-    box.append(head);
-  }
-  const addRow = document.createElement('div');
-  addRow.style.cssText = 'display:flex; gap:8px; margin-top:8px;';
-  const addProv = document.createElement('button');
-  addProv.className = 'pill-btn small'; addProv.textContent = t('provdlg.add');
-  addProv.addEventListener('click', () => openProviderDialog(null));
-  addRow.append(addProv);
-  box.append(addRow);
-}
-
 async function reloadSettings() {
   const { settings } = await api('/api/settings');
   state.settings = settings;
 }
 
+// ═══════════ 模型提供商管理（DSH 式交互移植，MIT, © DeepSeek）═══════════
+// 行卡 + 内联编辑 + 密钥校验 + 模型行（ID/显示名）+ 候选弹窗（搜索/勾选/采纳）
+// + 删除确认 + 保存提示。一次只展开一张卡（addOpen 与 editing 互斥）。
+const dsm = { editing: null, addOpen: false, saved: '', busy: false, drafts: new Map() };
 
+const DSM_PRESETS = [
+  { v: '', base: '', label: () => t('modeldlg.provider_custom') },
+  { v: 'openrouter', base: 'https://openrouter.ai/api/v1' },
+  { v: 'openai', base: 'https://api.openai.com/v1' },
+  { v: 'zai', base: 'https://open.bigmodel.cn/api/paas/v4', label: () => t('provider.zai') },
+  { v: 'dashscope', base: 'https://dashscope.aliyuncs.com/compatible-mode/v1', label: () => t('provider.dashscope') },
+  { v: 'deepseek', base: 'https://api.deepseek.com/v1' },
+  { v: 'ollama', base: 'http://127.0.0.1:11434' },
+];
 
-
-
-
-
-
-// ── 接口（provider）弹窗 ──
-let pdEditId = null;
-function openProviderDialog(p) {
-  pdEditId = p ? p.id : null;
-  $('#pd-title').textContent = p ? t('provdlg.edit') : t('provdlg.add');
-  $('#pd-name').value = p ? (p.name || '') : '';
-  $('#pd-base').value = p ? (p.baseUrl || '') : '';
-  $('#pd-key').value = p ? (p.apiKey || '') : '';
-  $('#pd-preset').value = '';
-  // DSH 式：模型列表就是接口的一部分，一行一个模型 id
-  const mine = ((state.settings && state.settings.models) || []).filter((m) => m.providerId === (p && p.id));
-  $('#pd-models').value = mine.map((m) => m.model).join('\n');
-  $('#provider-dialog').showModal();
+// 密钥校验（DSH apiKeyFailure 同规则）：可打印 ASCII；env 行/引号包裹判非法
+const DSM_LEGAL_KEY = /^[\x21-\x7E]+$/;
+const DSM_ENV_LINE = /^[A-Z][A-Z0-9_]*=[^=]/;
+function dsmKeyFailure(draft) {
+  if (draft.length === 0) return void 0; // 空 = 保留已存
+  const value = draft.trim();
+  if (value.length === 0) return 'mdl.keyBlank';
+  if (DSM_ENV_LINE.test(value) || (draft[0] === '"' && draft.endsWith('"')) || (draft[0] === "'" && draft.endsWith("'"))) return 'mdl.keyIllegalCharacters';
+  if (!DSM_LEGAL_KEY.test(value)) return 'mdl.keyIllegalCharacters';
+  return void 0;
 }
 
-async function saveProvider() {
-  const name = $('#pd-name').value.trim();
-  const baseUrl = $('#pd-base').value.trim();
-  const apiKey = $('#pd-key').value.trim();
-  const models = $('#pd-models').value.split('\n').map((s) => s.trim()).filter(Boolean);
-  if (!baseUrl) { alert(t('provdlg.need_base')); return; }
-  if (!models.length) { alert(t('provdlg.need_model')); return; }
-  try {
-    if (pdEditId) {
-      await api('/api/providers/' + encodeURIComponent(pdEditId), {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, baseUrl, apiKey, models }),
-      });
-    } else {
-      await api('/api/providers', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, baseUrl, apiKey, models }),
-      });
-    }
-    pdEditId = null;
-    await reloadSettings();
-    renderModelList(); renderAgentModel();
-    $('#provider-dialog').close();
-  } catch (e) { alert(e.message); }
+function dsmModelsOf(pid) {
+  return ((state.settings && state.settings.models) || []).filter((m) => m.providerId === pid);
 }
 
-// 读全局设置到 state，供选模型/主题/模型库用
-async function loadSettings() {
-  const { settings } = await api('/api/settings');
-  state.settings = settings;
-  try { applyBg(settings.background); } catch { /* DOM 未就绪就跳过 */ }
-}
-
-// ---------- 背景图（设置 → 背景图）----------
-// 固定图层藏在最底（z-index -1），html.bg-on 时 .chat 透明让它透出来；
-// 图层缺失就地建（WebView 缓存纪律：DOM 缺失自愈）。
-function applyBg(bg) {
-  const b = bg || (state.settings && state.settings.background) || {};
-  let layer = document.getElementById('bg-layer');
-  if (!layer) {
-    layer = document.createElement('div');
-    layer.id = 'bg-layer';
-    (document.body || document.documentElement).appendChild(layer);
+// ── 全量渲染：标题 + 提示 + 行卡列表 + 添加卡 ──
+function renderModelList() {
+  const box = $('#model-list');
+  if (!box) return;
+  box.innerHTML = '';
+  const provs = (state.settings && state.settings.providers) || [];
+  const sec = document.createElement('div');
+  sec.className = 'dsm-section';
+  const title = document.createElement('h2');
+  title.className = 'dsm-title';
+  title.textContent = t('mdl.title');
+  const intro = document.createElement('p');
+  intro.className = 'dsm-intro';
+  intro.textContent = t('mdl.intro');
+  sec.append(title, intro);
+  if (dsm.saved) {
+    const note = document.createElement('p');
+    note.className = 'dsm-savedNotice';
+    note.setAttribute('role', 'status');
+    note.textContent = t('mdl.savedProvider', { provider: dsm.saved });
+    sec.append(note);
   }
-  const root = document.documentElement;
-  if (!b.file) { root.classList.remove('bg-on'); layer.style.backgroundImage = ''; return; }
-  layer.style.backgroundImage = 'url("/api/bg/image?v=' + encodeURIComponent(b.file) + '")';
-  layer.style.backgroundSize = '';
-  layer.style.backgroundRepeat = 'no-repeat';
-  layer.style.backgroundPosition = 'center';
-  let angle = 0;
-  if (b.fit === 'fit-height') layer.style.backgroundSize = 'auto 100%';
-  else if (b.fit === 'fit-width') layer.style.backgroundSize = '100% auto';
-  else if (b.fit === 'stretch') layer.style.backgroundSize = '100% 100%';
-  else if (b.fit === 'tile') {
-    const px = Number(b.tile) || 240;
-    layer.style.backgroundSize = px + 'px auto';
-    layer.style.backgroundRepeat = 'repeat';
-    angle = Number(b.angle) || 0; // 旋转只在平铺模式生效
-  }
-  root.style.setProperty('--bg-angle', angle + 'deg');
-  root.classList.add('bg-on');
-}
-async function saveBg(patch) {
-  const { settings } = await api('/api/settings', { method: 'POST', body: JSON.stringify({ background: patch }) });
-  state.settings = settings;
-  applyBg(settings.background);
-}
-// 设置对话框打开时把当前值铺到控件上（开着时元灵刷新也同步）
-function renderBgUI() {
-  const b = (state.settings && state.settings.background) || {};
-  const fit = $('#bg-fit');
-  if (fit) fit.value = b.fit || 'fit-height';
-  const tile = $('#bg-tile');
-  if (tile) { tile.value = Number(b.tile) || 240; const v = $('#bg-tile-val'); if (v) v.textContent = tile.value + 'px'; }
-  const row = $('#bg-tile-row');
-  if (row) row.style.display = (b.fit === 'tile' && b.file) ? 'flex' : 'none';
-  const angleEl = $('#bg-angle');
-  if (angleEl) angleEl.value = Number(b.angle) || 0;
-  const av = $('#bg-angle-val');
-  if (av) av.textContent = (Number(b.angle) || 0) + '\u00b0';
-  const arow = $('#bg-angle-row');
-  if (arow) arow.style.display = (b.fit === 'tile' && b.file) ? 'flex' : 'none';
+  const rows = document.createElement('ul');
+  rows.className = 'dsm-rows';
+  for (const p of provs) rows.append(dsmRowCard(p));
+  sec.append(rows);
+  // 添加卡：内联展开或虚线按钮
+  sec.append(dsmAddBlock());
+  box.append(sec);
 }
 
-// 元灵动了主题（theme_colors / theme_css / theme_delete）：重拉设置并立即生效，
-// 不用等用户重开设置页。失败就静默——下次打开设置页会再刷新。
-async function refreshThemesAfterMetasoul() {
-  try {
-    const { settings } = await api('/api/settings');
-    state.settings = settings;
-    applyTheme(settings.theme);
-    try { applyBg(settings.background); } catch { /* 忽略 */ }
-  } catch { /* 拉不到就下次再刷 */ }
-  try { await renderCssThemeList(); } catch { /* 同上 */ }
-  // 颜色集卡片也在设置对话框里：开着的时候同步重渲染，否则刚建的主题要重开才出现
-  try { renderThemeUI(); } catch { /* 元素未就绪时忽略 */ }
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
 }
 
-function openSettingsDialog() {
-  renderSettingsDialog();
-  try { renderBgUI(); } catch { /* 元素未就绪时忽略 */ }
-  renderEngineList();
-  showSettingsZone('theme'); // 每次打开回到「主题」分区
-  $('#settings-dialog').showModal();
+// ── 行卡：identity（名称 + 密钥点）+ actions + 内联编辑器 ──
+function dsmRowCard(p) {
+  const li = el('li', 'dsm-rowCard');
+  const head = el('div', 'dsm-rowHead');
+  const identity = el('div', 'dsm-rowIdentity');
+  identity.append(el('span', 'dsm-rowName', p.name || p.id));
+  const configured = Boolean(p.apiKey);
+  const dot = el('span', 'dsm-credentialDot ' + (configured ? 'dsm-dotConfigured' : 'dsm-dotMissing'));
+  dot.title = t(configured ? 'mdl.keyStored' : 'mdl.keyBlank');
+  identity.append(dot);
+  head.append(identity);
+  const actions = el('div', 'dsm-rowActions');
+  const edit = el('button', 'dsm-iconButton', '✎');
+  edit.type = 'button'; edit.title = t('mdl.edit');
+  edit.addEventListener('click', () => { dsm.editing = p.id; dsm.addOpen = false; renderModelList(); });
+  const del = el('button', 'dsm-iconButton dsm-iconDanger', '🗑');
+  del.type = 'button'; del.title = t('mdl.remove');
+  del.addEventListener('click', () => dsmConfirmDelete(p));
+  actions.append(edit, del);
+  head.append(actions);
+  li.append(head);
+  if (dsm.editing === p.id) li.append(dsmEditor(p));
+  return li;
 }
 
-// 设置页分区：主题 / 模型 / 网络
-function showSettingsZone(zone) {
-  $$('#sett-tabs .sett-tab').forEach((b) => b.classList.toggle('active', b.dataset.zone === zone));
-  $$('#settings-dialog .sett-section[data-zone]').forEach((sec) => {
-    sec.hidden = sec.dataset.zone !== zone;
-  });
-}
-
-function bindSettingsDialog() {
-  // 主题：自定义颜色集编辑器
-  $('#cset-save').addEventListener('click', saveCsetEditor);
-  $('#cset-cancel').addEventListener('click', closeCsetEditor);
-  // 源代码框三件事：表单改动 → 源码跟随（未聚焦时）；应用源码 → 写回表单并保存；复制
-  for (const [k] of COLOR_VAR_LABELS) {
-    const input = $('#cset-' + k.slice(2));
-    if (input) input.addEventListener('input', syncCsetSrcFromForm);
-  }
-  $('#cset-name-input').addEventListener('input', syncCsetSrcFromForm);
-  $('#btn-cset-src-copy').addEventListener('click', copyCsetSrc);
-  $('#btn-cset-src-apply').addEventListener('click', () => { if (applyCsetSrc()) saveCsetEditor(); });
-  $('#btn-cset-preview').addEventListener('click', previewCsetForm);
-  // 主题：自定义主色（只覆盖当前颜色集的 accent）
-  $('#theme-custom-chec').addEventListener('change', () => {
-    if ($('#theme-custom-chec').checked) {
-      saveTheme({ accent: $('#theme-custom-input').value });
-    } else {
-      saveTheme({ accent: '' });
-    }
-  });
-  $('#theme-custom-input').addEventListener('input', () => {
-    if ($('#theme-custom-chec').checked) saveTheme({ accent: $('#theme-custom-input').value });
-  });
-}
-
-// ---------- 导出智能体：普通 / 交接 / 归档 ----------
-const expState = { agentId: null, mode: 'normal' };
-const EXP_DESC = { normal: 'exp.desc_normal', handover: 'exp.desc_handover', archive: 'exp.desc_archive' };
-// 对话框自愈：设备上的 index.html 可能是旧缓存（新对话框 DOM 缺失）。
-// 缺就就地建一份（标记直接填当前语言的译文），让功能不依赖文档缓存的新鲜度。
-function ensureExportDialog() {
-  let d = $('#export-mode-dialog');
-  if (!d) {
-    buildExportDialog();
-    bindExportDialog();
-    $('#export-mode-dialog').dataset.bound = '1';
-    return;
-  }
-  // 静态页面自带的对话框此前一次都不绑（绑定只挂在自愈新建分支）——
-  // 交接/归档/AI生成/导出全部按不动（1.9.3 实测）。幂等补绑。
-  if (!d.dataset.bound) {
-    bindExportDialog();
-    d.dataset.bound = '1';
-  }
-}
-
-function buildExportDialog() {
-  document.body.insertAdjacentHTML('beforeend', '<dialog id="export-mode-dialog">' +
-    '<h3>' + t('exp.title') + '</h3>' +
-    '<div class="preset-row" id="exp-mode-row">' +
-    '<button class="preset-card active" data-mode="normal">' + t('exp.mode_normal') + '</button>' +
-    '<button class="preset-card" data-mode="handover">' + t('exp.mode_handover') + '</button>' +
-    '<button class="preset-card" data-mode="archive">' + t('exp.mode_archive') + '</button>' +
-    '</div>' +
-    '<div class="field-tip" id="exp-desc">' + t('exp.desc_normal') + '</div>' +
-    '<div id="exp-x-options" style="display:none">' +
-    '<div class="exp-ai-row">' +
-    '<button class="pill-btn small ghost" id="btn-exp-ai">' + t('exp.ai_draft') + '</button>' +
-    '<label class="exp-radio"><input type="radio" name="exp-hist" value="full" checked><span>' + t('exp.hist_full') + '</span></label>' +
-    '<label class="exp-radio"><input type="radio" name="exp-hist" value="summary"><span>' + t('exp.hist_summary') + '</span></label>' +
-    '</div>' +
-    '<input class="field" id="exp-ai-req" placeholder="' + t('exp.ai_req_ph') + '" style="margin-bottom:6px">' +
-    '<textarea class="field" id="exp-note" rows="5" placeholder="' + t('exp.note_ph') + '"></textarea>' +
-    '</div>' +
-    '<div class="dialog-btns">' +
-    '<button class="pill-btn small ghost" onclick="this.closest(\'dialog\').close()">' + t('common.cancel') + '</button>' +
-    '<button class="pill-btn small" id="btn-exp-go">' + t('exp.go') + '</button>' +
-    '</div></dialog>');
-  bindExportDialog();
-}
-
-function openExportDialog(agentId) {
-  ensureExportDialog();
-  expState.agentId = agentId;
-  expState.mode = 'normal';
-  $$('#exp-mode-row .preset-card').forEach((c) => c.classList.toggle('active', c.dataset.mode === 'normal'));
-  $('#exp-desc').textContent = t(EXP_DESC.normal);
-  $('#exp-x-options').style.display = 'none';
-  $('#exp-note').value = '';
-  if ($('#exp-ai-req')) $('#exp-ai-req').value = '';
-  $('#export-mode-dialog').showModal();
-}
-function bindExportDialog() {
-$$('#exp-mode-row .preset-card').forEach((card) => {
-  card.addEventListener('click', () => {
-    $$('#exp-mode-row .preset-card').forEach((c) => c.classList.remove('active'));
-    card.classList.add('active');
-    expState.mode = card.dataset.mode;
-    $('#exp-desc').textContent = t(EXP_DESC[expState.mode]);
-    $('#exp-x-options').style.display = expState.mode === 'normal' ? 'none' : '';
-    $('#exp-note').value = '';
-  });
-});
-$('#btn-exp-ai').addEventListener('click', async () => {
-  const btn = $('#btn-exp-ai');
-  btn.disabled = true;
-  const old = btn.textContent;
-  btn.textContent = t('exp.ai_working');
-  try {
-    const r = await api('/api/agents/draft', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ agentId: expState.agentId, kind: expState.mode, req: (($('#exp-ai-req') || {}).value || '').trim() }),
-    });
-    $('#exp-note').value = r.draft || '';
-  } catch (err) { alert(err.message); } finally {
-    btn.disabled = false;
-    btn.textContent = old;
-  }
-});
-$('#btn-exp-go').addEventListener('click', async () => {
-  const base = (typeof apiBase === 'function') ? apiBase() : ''; // base 是各 handler 的局部量，这里也要自带
-  const payload = { agentId: expState.agentId, mode: expState.mode };
-  if (expState.mode !== 'normal') {
-    payload.note = $('#exp-note').value.trim();
-    if (!payload.note) { alert(t('exp.need_note')); return; }
-    payload.includeHistory = (document.querySelector('input[name="exp-hist"]:checked') || {}).value !== 'summary';
-  }
-  const btn = $('#btn-exp-go');
-  btn.disabled = true;
-  try {
-    const res = await fetch(base + '/api/agents/export', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      const j = await res.json().catch(() => ({}));
-      throw new Error(j.error || 'HTTP ' + res.status);
-    }
-    const cd = res.headers.get('Content-Disposition') || '';
-    const fname = (cd.match(/filename="([^"]+)"/) || [])[1] || 'rincy-agent.tar';
-    const blob = await res.blob();
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = fname;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    $('#export-mode-dialog').close();
-  } catch (err) { alert(err.message); } finally { btn.disabled = false; }
-});
-}
-
-function bindAddModelDialog() {
-  $('#btn-add-model').addEventListener('click', () => openProviderDialog(null));
-  // 导出智能体（tar，不压缩）
-  $('#btn-export-agents').addEventListener('click', async () => {
+// ── 删除确认（destructive Modal）──
+function dsmConfirmDelete(p) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'dsm-dialog';
+  dlg.append(el('h3', 'dsm-dialogTitle', t('mdl.deleteTitle', { provider: p.name || p.id })));
+  dlg.append(el('p', 'dsm-dialogBody', t('mdl.deleteDescription', { provider: p.name || p.id })));
+  const foot = el('div', 'dsm-editorActions');
+  const cancel = el('button', 'dsm-secondaryButton', t('mdl.cancel'));
+  cancel.type = 'button';
+  cancel.addEventListener('click', () => dlg.close());
+  const del = el('button', 'dsm-dangerButton', t('mdl.deleteConfirm', { provider: p.name || p.id }));
+  del.type = 'button';
+  del.addEventListener('click', async () => {
+    del.disabled = true;
     try {
-      const base = (typeof apiBase === 'function') ? apiBase() : '';
-      const res = await fetch(base + '/api/agents/export');
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const blob = await res.blob();
-      const cd = res.headers.get('content-disposition') || '';
-      const fm = cd.match(/filename="?([^";]+)"?/);
-      const fname = (fm && fm[1]) || ('rincy-agents-' + new Date().toISOString().slice(0, 10) + '.tar');
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = fname;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
-    } catch (e) { alert(t('common.export_fail', { e: e.message })); }
+      await api('/api/providers/' + encodeURIComponent(p.id), { method: 'DELETE' });
+      await reloadSettings(); dsm.editing = null; renderModelList(); renderAgentModel();
+      dlg.close(); dlg.remove();
+    } catch (e) { alert(e.message); del.disabled = false; }
   });
-  // ---------- 全量备份：导出（默认加密，密码可改） ----------
-  $('#btn-backup-export').addEventListener('click', async () => {
-    try {
-      const base = (typeof apiBase === 'function') ? apiBase() : '';
-      const pass = ($('#backup-pass') || {}).value || '';
-      const res = await fetch(base + '/api/backup/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pass }) });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || ('HTTP ' + res.status));
-      const blob = new Blob([JSON.stringify(json, null, 2)], { type: 'application/json' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'rincy-full-backup-' + new Date().toISOString().slice(0, 10) + '.json';
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
-    } catch (e) { alert(t('common.export_fail', { e: e.message })); }
-  });
-  // ---------- 全量备份：恢复（整库覆盖，先确认） ----------
-  $('#btn-backup-import').addEventListener('click', () => $('#backup-file').click());
-  $('#backup-file').addEventListener('change', async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    try {
-      const text = await file.text();
-      let env;
-      try { env = JSON.parse(text); } catch { throw new Error(t('settings.backup_bad_file')); }
-      if (!confirm(t('settings.backup_confirm'))) { e.target.value = ''; return; }
-      const base = (typeof apiBase === 'function') ? apiBase() : '';
-      const pass = ($('#backup-pass') || {}).value || '';
-      const res = await fetch(base + '/api/backup/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...env, password: pass }) });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || ('HTTP ' + res.status));
-      alert(t('settings.backup_ok', { n: json.restored || 0 }));
-      location.reload();
-    } catch (err) { alert(t('common.import_fail', { e: err.message })); }
-    e.target.value = '';
-  });
-  // 导入智能体
-  $('#btn-import-agents').addEventListener('click', () => $('#import-agents-file').click());
-  $('#import-agents-file').addEventListener('change', async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    try {
-      const base = (typeof apiBase === 'function') ? apiBase() : '';
-      const fd = new FormData();
-      fd.append('file', file);
-      const res = await fetch(base + '/api/agents/import', { method: 'POST', body: fd });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || ('HTTP ' + res.status));
-      alert(t('common.import_ok', { n: json.imported || 0 }));
-      location.reload();
-    } catch (err) { alert(t('common.import_fail', { e: err.message })); }
-    e.target.value = '';
-  });
+  foot.append(cancel, del);
+  dlg.append(foot);
+  document.body.append(dlg);
+  dlg.showModal();
+  dlg.addEventListener('close', () => dlg.remove());
+}
 
-  // ---------- 背景图控件 ----------
-  $('#btn-bg-upload').addEventListener('click', () => $('#bg-file').click());
-  $('#bg-file').addEventListener('change', async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    try {
-      const base = (typeof apiBase === 'function') ? apiBase() : '';
-      const fd = new FormData();
-      fd.append('file', file);
-      const res = await fetch(base + '/api/bg/upload', { method: 'POST', body: fd });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || ('HTTP ' + res.status));
-      state.settings = json.background ? { ...(state.settings || {}), background: json.background } : state.settings;
-      applyBg(json.background);
-      alert(t('settings.bg_ok'));
-    } catch (err) { alert(t('common.import_fail', { e: err.message })); }
-    e.target.value = '';
-  });
-  $('#btn-bg-clear').addEventListener('click', async () => {
-    try { await api('/api/bg/clear', { method: 'POST' }); } catch { /* 服务端已尽力 */ }
-    state.settings = { ...(state.settings || {}), background: { file: '', fit: 'fit-height', tile: 240 } };
-    applyBg(state.settings.background);
-    alert(t('settings.bg_cleared'));
-  });
-  $('#bg-fit').addEventListener('change', async (e) => {
-    await saveBg({ fit: e.target.value });
-    renderBgUI();
-  });
-  $('#bg-tile').addEventListener('input', (e) => {
-    const v = $('#bg-tile-val'); if (v) v.textContent = e.target.value + 'px';
-  });
-  $('#bg-tile').addEventListener('change', async (e) => {
-    await saveBg({ tile: Number(e.target.value) || 240 });
-  });
-  $('#bg-angle').addEventListener('input', (e) => {
-    const v = $('#bg-angle-val'); if (v) v.textContent = e.target.value + '\u00b0';
-    document.documentElement.style.setProperty('--bg-angle', e.target.value + 'deg'); // 实时预览
-  });
-  $('#bg-angle').addEventListener('change', async (e) => {
-    await saveBg({ angle: Number(e.target.value) || 0 });
-  });
+// ── 编辑器 / 创建卡（同构：pd 为 null 即创建）──
+function dsmEditor(p) {
+  const card = el('div', 'dsm-editor');
+  const models = p ? dsmModelsOf(p.id).map((m) => ({ model: m.model, name: m.name || '' })) : [];
+  const draft = { name: p ? (p.name || '') : '', baseUrl: p ? (p.baseUrl || '') : '', apiKey: '', models, failure: '' };
+  const redraw = () => {
+    card.innerHTML = '';
+    // 头：显示名称（创建卡标题用文案）
+    const head = el('div', 'dsm-editorHeader');
+    head.append(el('span', 'dsm-editorTitle', p ? (p.name || p.id) : t('mdl.add')));
+    card.append(head);
+    // 显示名称
+    card.append(dsmField(t('provdlg.name_ph'), draft.name, (v) => { draft.name = v; }));
+    // Base URL
+    card.append(dsmField(t('mdl.baseUrl'), draft.baseUrl, (v) => { draft.baseUrl = v; }, 'https://api.deepseek.com/v1'));
+    // API Key（写式：空白 = 保留）
+    const kf = dsmField(t('mdl.keyInput'), draft.apiKey, (v) => { draft.apiKey = v; }, p ? t('mdl.keyStored') : t('mdl.keyPlaceholder'), true);
+    card.append(kf);
+    // 模型目录
+    card.append(dsmCatalog(draft, redraw));
+    if (draft.failure) card.append(el('p', 'dsm-error', draft.failure));
+    // footer
+    const foot = el('div', 'dsm-editorActions');
+    const cancel = el('button', 'dsm-secondaryButton', t('mdl.cancel'));
+    cancel.type = 'button';
+    cancel.addEventListener('click', () => { dsm.editing = null; dsm.addOpen = false; renderModelList(); });
+    const submit = el('button', 'dsm-primaryButton', dsm.busy ? t('mdl.applying') : t(p ? 'mdl.apply' : 'mdl.create'));
+    submit.type = 'button';
+    submit.addEventListener('click', () => dsmSubmit(p, draft, redraw));
+    foot.append(cancel, submit);
+    card.append(foot);
+  };
+  redraw();
+  return card;
+}
 
-  // 从 SillyTavern 导入角色卡（PNG / JSON）
-  $('#btn-import-st').addEventListener('click', () => $('#import-st-file').click());
-  $('#import-st-file').addEventListener('change', async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    try {
-      const base = (typeof apiBase === 'function') ? apiBase() : '';
-      const fd = new FormData();
-      fd.append('file', file);
-      const res = await fetch(base + '/api/agents/import-st', { method: 'POST', body: fd });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || ('HTTP ' + res.status));
-      alert(t('st.import_ok', { name: json.name || '' }));
-      location.reload();
-    } catch (err) { alert(t('common.import_fail', { e: err.message })); }
-    e.target.value = '';
-  });
+function dsmField(label, value, onInput, placeholder, password) {
+  const wrap = el('div', 'dsm-field');
+  wrap.append(el('span', 'dsm-fieldLabel', label));
+  const input = el('input', 'dsm-input');
+  input.type = password ? 'password' : 'text';
+  input.value = value || '';
+  input.placeholder = placeholder || '';
+  input.autocomplete = 'off';
+  input.addEventListener('input', () => onInput(input.value));
+  wrap.append(input);
+  return wrap;
+}
 
-  // ---------- 接口 / 模型（DSH 式：接口是唯一编辑单元）----------
-  // 接口弹窗：模板选择 → 预填接口地址（全部字段仍可手改）
-  $('#pd-preset').addEventListener('change', (e) => {
-    const opt = e.target.selectedOptions[0];
-    $('#pd-base').value = (opt && opt.dataset.base) || '';
-    if (opt && opt.value && !$('#pd-name').value.trim()) $('#pd-name').value = (opt.textContent || '').trim();
-  });
-  $('#btn-pd-save').addEventListener('click', () => saveProvider().catch((err) => alert(err.message)));
-  // 获取可用模型：用表单里的地址与密钥（服务端代理绕 CORS），结果一行一个填回列表
-  $('#btn-pd-fetch').addEventListener('click', async () => {
-    const baseUrl = $('#pd-base').value.trim();
-    if (!baseUrl) { alert(t('provdlg.need_base')); return; }
-    const btn = $('#btn-pd-fetch');
-    btn.disabled = true;
+// ── 模型目录（行编辑：ID + 显示名 + 🗑；+ 添加模型；获取可用模型）──
+function dsmCatalog(draft, redraw) {
+  const sec = el('div', 'dsm-modelCatalog');
+  const head = el('div', 'dsm-modelListHead');
+  head.append(el('span', 'dsm-modelCatalogTitle', t('mdl.models') + ' · ' + t('provdlg.n_models', { n: draft.models.length })));
+  const fetchBtn = el('button', 'dsm-linkButton', dsm.busy ? t('mdl.fetching') : t('mdl.fetchModels'));
+  fetchBtn.type = 'button';
+  fetchBtn.addEventListener('click', async () => {
+    if (!draft.baseUrl.trim()) { draft.failure = t('mdl.fetchNeedsBaseUrl'); redraw(); return; }
+    fetchBtn.disabled = true;
     try {
       const r = await api('/api/models/fetch', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ baseUrl, apiKey: $('#pd-key').value.trim() }),
+        body: JSON.stringify({ baseUrl: draft.baseUrl.trim(), apiKey: draft.apiKey.trim() }),
       });
-      const ids = (r && r.models) || [];
-      if (ids.length) $('#pd-models').value = ids.join('\n');
-      toast(t('modeldlg.fetched', { n: ids.length }));
-    } catch (err) { alert(err.message); } finally { btn.disabled = false; }
+      const found = (r && r.models) || [];
+      if (!found.length) { draft.failure = t('mdl.fetchEmpty'); redraw(); return; }
+      dsmOpenFetchDialog(found, draft, redraw);
+    } catch (e) { draft.failure = t('mdl.fetchFailed', { msg: e.message }); redraw(); }
+    finally { fetchBtn.disabled = false; }
   });
+  head.append(fetchBtn);
+  sec.append(head);
+  if (!draft.models.length) {
+    sec.append(el('p', 'dsm-modelEmpty', t('mdl.modelsEmpty')));
+  } else {
+    const list = el('div', 'dsm-modelList');
+    draft.models.forEach((m, i) => {
+      const row = el('div', 'dsm-modelRow');
+      const id = el('input', 'dsm-input dsm-modelIdInput');
+      id.type = 'text'; id.value = m.model || ''; id.placeholder = t('mdl.modelId') + ' ' + (i + 1);
+      id.addEventListener('input', () => { m.model = id.value; });
+      const nm = el('input', 'dsm-input');
+      nm.type = 'text'; nm.value = m.name || ''; nm.placeholder = t('mdl.modelNamePlaceholder');
+      nm.addEventListener('input', () => { m.name = nm.value; });
+      const rm = el('button', 'dsm-iconButton dsm-iconDanger', '🗑');
+      rm.type = 'button'; rm.title = t('mdl.removeModel');
+      rm.addEventListener('click', () => { draft.models.splice(i, 1); redraw(); });
+      row.append(id, nm, rm);
+      list.append(row);
+    });
+    sec.append(list);
+  }
+  const add = el('button', 'dsm-addModelButton', '＋ ' + t('mdl.addModel'));
+  add.type = 'button';
+  add.addEventListener('click', () => { draft.models.push({ model: '', name: '' }); redraw(); });
+  sec.append(add);
+  return sec;
 }
+
+// ── 候选弹窗（搜索 / 全选 / 勾选 / 采纳）──
+function dsmOpenFetchDialog(found, draft, redraw) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'dsm-dialog dsm-fetchDialog';
+  dlg.append(el('h3', 'dsm-dialogTitle', t('mdl.fetchTitle')));
+  dlg.append(el('p', 'dsm-dialogBody', t('mdl.fetchDescription')));
+  const picked = new Set(found.filter((f) => !draft.models.some((m) => m.model === f)));
+  const body = el('div', 'dsm-candidateBody');
+  const toolbar = el('div', 'dsm-candidateToolbar');
+  const search = el('input', 'dsm-input');
+  search.type = 'text'; search.placeholder = t('mdl.fetchSearch');
+  const toggleAll = el('button', 'dsm-linkButton', t('mdl.fetchSelectAll'));
+  toggleAll.type = 'button';
+  toolbar.append(search, toggleAll);
+  body.append(toolbar);
+  const listBox = el('div', 'dsm-candidateList');
+  const renderList = () => {
+    const q = search.value.trim().toLowerCase();
+    const visible = q ? found.filter((f) => f.toLowerCase().includes(q)) : found;
+    listBox.innerHTML = '';
+    if (!visible.length) { listBox.append(el('p', 'dsm-modelEmpty', t('mdl.fetchNoMatches'))); return; }
+    for (const f of visible) {
+      const row = el('label', 'dsm-candidate');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.checked = picked.has(f);
+      cb.addEventListener('change', () => { cb.checked ? picked.add(f) : picked.delete(f); });
+      row.append(cb, el('span', 'dsm-candidateId', f));
+      listBox.append(row);
+    }
+  };
+  search.addEventListener('input', renderList);
+  toggleAll.addEventListener('click', () => {
+    const q = search.value.trim().toLowerCase();
+    const visible = q ? found.filter((f) => f.toLowerCase().includes(q)) : found;
+    const allIn = visible.length > 0 && visible.every((f) => picked.has(f));
+    if (allIn) visible.forEach((f) => picked.delete(f));
+    else visible.forEach((f) => picked.add(f));
+    renderList();
+  });
+  renderList();
+  body.append(listBox);
+  dlg.append(body);
+  const foot = el('div', 'dsm-editorActions');
+  const cancel = el('button', 'dsm-secondaryButton', t('mdl.cancel'));
+  cancel.type = 'button';
+  cancel.addEventListener('click', () => { dlg.close(); dlg.remove(); });
+  const adopt = el('button', 'dsm-primaryButton', t('mdl.fetchAdopt'));
+  adopt.type = 'button';
+  adopt.addEventListener('click', () => {
+    // 采纳：已存在的不重复；新勾选的追加（显示名留空 = 用 ID）
+    for (const f of found) {
+      if (!picked.has(f) || draft.models.some((m) => m.model === f)) continue;
+      draft.models.push({ model: f, name: '' });
+    }
+    dlg.close(); dlg.remove(); redraw();
+  });
+  foot.append(cancel, adopt);
+  dlg.append(foot);
+  document.body.append(dlg);
+  dlg.showModal();
+  dlg.addEventListener('close', () => dlg.remove());
+}
+
+// ── 提交（校验 → POST/PUT → 提示 + 重绘）──
+function dsmSubmit(p, draft, redraw) {
+  const baseUrl = draft.baseUrl.trim();
+  if (!baseUrl || !/^https?:\/\//.test(baseUrl)) { draft.failure = t('provdlg.need_base'); redraw(); return; }
+  const keyFail = dsmKeyFailure(draft.apiKey);
+  if (keyFail) { draft.failure = t(keyFail); redraw(); return; }
+  const seen = new Set();
+  for (const m of draft.models) {
+    const id = String(m.model || '').trim();
+    if (!id) { draft.failure = t('mdl.modelIdRequired'); redraw(); return; }
+    if (seen.has(id)) { draft.failure = t('mdl.modelIdDuplicate'); redraw(); return; }
+    seen.add(id);
+  }
+  const body = {
+    name: draft.name.trim() || t('system.unnamed'),
+    baseUrl,
+    models: draft.models.map((m) => ({ model: String(m.model).trim(), name: String(m.name || '').trim() })),
+  };
+  // 密钥写式：编辑时空白 = 保留已存；创建时可为空（本地端点）
+  if (draft.apiKey.trim() || !p) body.apiKey = draft.apiKey.trim();
+  dsm.busy = true; redraw();
+  const req = p
+    ? api('/api/providers/' + encodeURIComponent(p.id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    : api('/api/providers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  req.then(async () => {
+    dsm.saved = body.name;
+    dsm.editing = null; dsm.addOpen = false; dsm.busy = false;
+    await reloadSettings(); renderModelList(); renderAgentModel();
+  }).catch((e) => { dsm.busy = false; draft.failure = e.message; redraw(); });
+}
+
+// ── 添加块：虚线按钮 ↔ 内联创建卡 ──
+function dsmAddBlock() {
+  const wrap = el('div', 'dsm-addBlock');
+  if (dsm.addOpen) {
+    wrap.append(dsmEditor(null));
+    return wrap;
+  }
+  const btn = el('button', 'dsm-addButton', '＋ ' + t('mdl.add'));
+  btn.type = 'button';
+  btn.addEventListener('click', () => { dsm.addOpen = true; dsm.editing = null; renderModelList(); });
+  wrap.append(btn);
+  return wrap;
+}
+
 
 // ---------- 重生成 / 改上一条（聊天操作行） ----------
 let editingLast = false;
@@ -2750,6 +2591,7 @@ async function init() {
   // 语言先行：先铺字典再渲染任何 UI 文本
   await loadLangDict((state.settings && state.settings.language));
   applyI18n();
+  renderModelList(); // 模型提供商区（DSH 式，随设置数据即刻渲染）
 
   loadState();
   bindSliders();
@@ -2765,7 +2607,6 @@ async function init() {
   bindResetMetasoul();
   bindForkAgent();
   bindSettingsDialog();
-  bindAddModelDialog();
   bindEngineDialog();
   // 设置页分区切换
   $$('#sett-tabs .sett-tab').forEach((b) => b.addEventListener('click', () => showSettingsZone(b.dataset.zone)));

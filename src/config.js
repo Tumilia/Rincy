@@ -590,7 +590,7 @@ function normalizeSettings(raw) {
         // 两级形状：接口 id + 模型名，不再自带地址密钥
         ? {
             id: String(m.id || 'model-' + Math.random().toString(36).slice(2, 8)),
-            name: String(m.name || '').slice(0, 40) || '模型',
+            name: String(m.name || '').slice(0, 40), // 允许空：显示时回落 model id（DSH 语义）
             providerId: String(m.providerId || '').trim(),
             model: String(m.model || ''),
           }
@@ -703,9 +703,11 @@ function syncProviderModels(s, providerId, models) {
     const id = String(typeof r === 'string' ? r : (r && r.model) || '').trim();
     if (!id) continue;
     const prev = byModel.get(id);
+    // 显示名完全以提交为准（编辑器打开时已填入现值，保存即所见）；prev 只用于保住内部 id（agent 引用不断）
+    const name = String((typeof r === 'object' && r && r.name) || '').trim();
     list.push({
       id: prev ? prev.id : 'model-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + list.length,
-      name: (prev && prev.name) || String((r && r.name) || id).trim(),
+      name,
       providerId,
       model: id,
     });

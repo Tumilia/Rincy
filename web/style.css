@@ -628,6 +628,60 @@ html.bg-on #bg-layer { display: block; }
   transform: rotate(var(--bg-angle, 0deg));
 }
 
-/* 模型库两级：接口组头 + 子模型缩进（2.0.0-snapshot14） */
-.prov-head { background: var(--bg-panel); border-radius: 8px; }
-.model-child { padding-left: 18px; }
+
+/* ═══ 模型提供商管理（DSH 式交互，MIT © DeepSeek 移植；色板映射 Rincy 变量）═══ */
+.dsm-section { max-width: 720px; color: var(--label-primary); flex-direction: column; gap: 12px; display: flex; }
+.dsm-title { color: var(--label-primary); margin: 0; font-size: 16px; font-weight: 500; line-height: 24px; }
+.dsm-intro { color: var(--label-tertiary); margin: 0; font-size: 14px; line-height: 22px; }
+.dsm-savedNotice { color: #30a46c; margin: 0; font-size: 12px; line-height: 18px; }
+.dsm-rows { flex-direction: column; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; display: flex; }
+.dsm-rowCard { border: .5px solid var(--border-light); background: var(--bg-panel); border-radius: 12px; flex-direction: column; gap: 12px; padding: 12px 14px; display: flex; }
+.dsm-rowHead { align-items: center; gap: 10px; display: flex; }
+.dsm-rowIdentity { align-items: center; gap: 6px; min-width: 0; display: inline-flex; }
+.dsm-rowName { color: var(--label-primary); font-size: 14px; font-weight: 500; line-height: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsm-credentialDot { box-sizing: border-box; border-radius: 50%; flex: none; width: 8px; height: 8px; }
+.dsm-dotConfigured { background: #30a46c; }
+.dsm-dotMissing { background: #e5484d; }
+.dsm-rowActions { gap: 6px; margin-left: auto; display: flex; }
+.dsm-iconButton { background: transparent; border: none; border-radius: 6px; color: var(--label-secondary); cursor: pointer; flex: none; padding: 4px 6px; font-size: 13px; line-height: 1; }
+.dsm-iconButton:hover { background: color-mix(in srgb, var(--label-primary) 8%, transparent); color: var(--label-primary); }
+.dsm-iconDanger:hover { background: color-mix(in srgb, #e5484d 12%, transparent); color: #e5484d; }
+.dsm-editor { border-top: .5px solid var(--border-light); flex-direction: column; gap: 12px; padding-top: 12px; display: flex; }
+.dsm-editorHeader { gap: 8px; align-items: center; display: flex; }
+.dsm-editorTitle { color: var(--label-primary); font-size: 14px; font-weight: 500; line-height: 22px; }
+.dsm-field { flex-direction: column; gap: 4px; display: flex; }
+.dsm-fieldLabel { color: var(--label-secondary); font-size: 12px; line-height: 18px; }
+.dsm-input { background: var(--bg-base); border: .5px solid var(--border-medium); border-radius: 8px; color: var(--label-primary); font-size: 13px; line-height: 20px; padding: 7px 10px; width: 100%; box-sizing: border-box; }
+.dsm-input:focus { outline: none; border-color: var(--accent); }
+.dsm-error { color: #e5484d; margin: 0; font-size: 12px; line-height: 18px; }
+.dsm-editorActions { gap: 8px; display: flex; }
+.dsm-primaryButton { background: var(--accent); border: none; border-radius: 8px; color: #fff; cursor: pointer; font-size: 13px; font-weight: 500; padding: 7px 14px; }
+.dsm-primaryButton:disabled { opacity: .55; }
+.dsm-secondaryButton { background: transparent; border: .5px solid var(--border-medium); border-radius: 8px; color: var(--label-primary); cursor: pointer; font-size: 13px; padding: 7px 14px; }
+.dsm-dangerButton { background: transparent; border: .5px solid #e5484d; border-radius: 8px; color: #e5484d; cursor: pointer; font-size: 13px; font-weight: 500; padding: 7px 14px; }
+.dsm-linkButton { background: transparent; border: none; color: var(--accent); cursor: pointer; font-size: 12px; padding: 0; }
+.dsm-linkButton:hover { text-decoration: underline; }
+.dsm-modelCatalog { border: .5px solid var(--border-light); border-radius: 10px; flex-direction: column; gap: 10px; padding: 10px 12px; display: flex; }
+.dsm-modelListHead { align-items: center; gap: 8px; display: flex; }
+.dsm-modelCatalogTitle { color: var(--label-secondary); flex: 1; font-size: 12px; font-weight: 500; line-height: 18px; }
+.dsm-modelList { flex-direction: column; gap: 6px; display: flex; }
+.dsm-modelRow { gap: 6px; display: grid; grid-template-columns: 1.4fr 1fr auto; align-items: center; }
+.dsm-modelRow .dsm-input { padding: 5px 8px; font-size: 12px; }
+.dsm-addModelButton { align-items: center; background: transparent; border: .5px dashed var(--border-medium); border-radius: 8px; color: var(--label-secondary); cursor: pointer; display: flex; gap: 4px; justify-content: center; font-size: 12px; padding: 6px; }
+.dsm-addModelButton:hover { color: var(--accent); border-color: var(--accent); }
+.dsm-modelEmpty { color: var(--label-tertiary); margin: 0; font-size: 12px; line-height: 18px; }
+.dsm-addBlock { margin-top: 12px; }
+.dsm-addButton { align-items: center; background: transparent; border: .5px dashed var(--border-medium); border-radius: 10px; color: var(--label-secondary); cursor: pointer; display: flex; gap: 4px; justify-content: center; padding: 10px; width: 100%; font-size: 13px; }
+.dsm-addButton:hover { color: var(--accent); border-color: var(--accent); }
+.dsm-dialog { border: .5px solid var(--border-light); border-radius: 14px; background: var(--bg-panel); color: var(--label-primary); max-width: min(520px, 92vw); padding: 20px; }
+.dsm-dialog::backdrop { background: rgba(0,0,0,.45); }
+.dsm-dialogTitle { margin: 0 0 8px; font-size: 16px; font-weight: 500; line-height: 24px; }
+.dsm-dialogBody { color: var(--label-secondary); margin: 0 0 16px; font-size: 13px; line-height: 20px; }
+.dsm-fetchDialog { width: min(520px, 92vw); }
+.dsm-candidateBody { display: flex; flex-direction: column; gap: 10px; }
+.dsm-candidateToolbar { gap: 8px; display: flex; }
+.dsm-candidateToolbar .dsm-input { flex: 1; padding: 5px 8px; font-size: 12px; }
+.dsm-candidateList { border: .5px solid var(--border-light); border-radius: 8px; max-height: 40vh; overflow-y: auto; padding: 4px; }
+.dsm-candidate { align-items: center; border-radius: 6px; cursor: pointer; display: flex; gap: 8px; padding: 5px 8px; }
+.dsm-candidate:hover { background: color-mix(in srgb, var(--label-primary) 6%, transparent); }
+.dsm-candidateId { font-family: ui-monospace, monospace; font-size: 12px; color: var(--label-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
