@@ -1453,6 +1453,233 @@ function bindEngineDialog() {
   $('#btn-ae-save').addEventListener('click', () => saveEngine().catch((e) => alert(e.message)));
 }
 
+async function loadSettings() {
+  const { settings } = await api('/api/settings');
+  state.settings = settings;
+  try { applyBg(settings.background); } catch { /* DOM 未就绪就跳过 */ }
+}
+
+
+
+// ── 以下函数在 snapshot17 模型区重写时被连坐误删，自 snapshot16 原样还原 ──
+
+function applyBg(bg) {
+  const b = bg || (state.settings && state.settings.background) || {};
+  let layer = document.getElementById('bg-layer');
+  if (!layer) {
+    layer = document.createElement('div');
+    layer.id = 'bg-layer';
+    (document.body || document.documentElement).appendChild(layer);
+  }
+  const root = document.documentElement;
+  if (!b.file) { root.classList.remove('bg-on'); layer.style.backgroundImage = ''; return; }
+  layer.style.backgroundImage = 'url("/api/bg/image?v=' + encodeURIComponent(b.file) + '")';
+  layer.style.backgroundSize = '';
+  layer.style.backgroundRepeat = 'no-repeat';
+  layer.style.backgroundPosition = 'center';
+  let angle = 0;
+  if (b.fit === 'fit-height') layer.style.backgroundSize = 'auto 100%';
+  else if (b.fit === 'fit-width') layer.style.backgroundSize = '100% auto';
+  else if (b.fit === 'stretch') layer.style.backgroundSize = '100% 100%';
+  else if (b.fit === 'tile') {
+    const px = Number(b.tile) || 240;
+    layer.style.backgroundSize = px + 'px auto';
+    layer.style.backgroundRepeat = 'repeat';
+    angle = Number(b.angle) || 0; // 旋转只在平铺模式生效
+  }
+  root.style.setProperty('--bg-angle', angle + 'deg');
+  root.classList.add('bg-on');
+}
+
+async function saveBg(patch) {
+  const { settings } = await api('/api/settings', { method: 'POST', body: JSON.stringify({ background: patch }) });
+  state.settings = settings;
+  applyBg(settings.background);
+}
+
+function renderBgUI() {
+  const b = (state.settings && state.settings.background) || {};
+  const fit = $('#bg-fit');
+  if (fit) fit.value = b.fit || 'fit-height';
+  const tile = $('#bg-tile');
+  if (tile) { tile.value = Number(b.tile) || 240; const v = $('#bg-tile-val'); if (v) v.textContent = tile.value + 'px'; }
+  const row = $('#bg-tile-row');
+  if (row) row.style.display = (b.fit === 'tile' && b.file) ? 'flex' : 'none';
+  const angleEl = $('#bg-angle');
+  if (angleEl) angleEl.value = Number(b.angle) || 0;
+  const av = $('#bg-angle-val');
+  if (av) av.textContent = (Number(b.angle) || 0) + '\u00b0';
+  const arow = $('#bg-angle-row');
+  if (arow) arow.style.display = (b.fit === 'tile' && b.file) ? 'flex' : 'none';
+}
+
+async function refreshThemesAfterMetasoul() {
+  try {
+    const { settings } = await api('/api/settings');
+    state.settings = settings;
+    applyTheme(settings.theme);
+    try { applyBg(settings.background); } catch { /* 忽略 */ }
+  } catch { /* 拉不到就下次再刷 */ }
+  try { await renderCssThemeList(); } catch { /* 同上 */ }
+  // 颜色集卡片也在设置对话框里：开着的时候同步重渲染，否则刚建的主题要重开才出现
+  try { renderThemeUI(); } catch { /* 元素未就绪时忽略 */ }
+}
+
+function openSettingsDialog() {
+  renderSettingsDialog();
+  try { renderBgUI(); } catch { /* 元素未就绪时忽略 */ }
+  renderEngineList();
+  showSettingsZone('theme'); // 每次打开回到「主题」分区
+  $('#settings-dialog').showModal();
+}
+
+function showSettingsZone(zone) {
+  $$('#sett-tabs .sett-tab').forEach((b) => b.classList.toggle('active', b.dataset.zone === zone));
+  $$('#settings-dialog .sett-section[data-zone]').forEach((sec) => {
+    sec.hidden = sec.dataset.zone !== zone;
+  });
+}
+
+function bindSettingsDialog() {
+  // 主题：自定义颜色集编辑器
+  $('#cset-save').addEventListener('click', saveCsetEditor);
+  $('#cset-cancel').addEventListener('click', closeCsetEditor);
+  // 源代码框三件事：表单改动 → 源码跟随（未聚焦时）；应用源码 → 写回表单并保存；复制
+  for (const [k] of COLOR_VAR_LABELS) {
+    const input = $('#cset-' + k.slice(2));
+    if (input) input.addEventListener('input', syncCsetSrcFromForm);
+  }
+  $('#cset-name-input').addEventListener('input', syncCsetSrcFromForm);
+  $('#btn-cset-src-copy').addEventListener('click', copyCsetSrc);
+  $('#btn-cset-src-apply').addEventListener('click', () => { if (applyCsetSrc()) saveCsetEditor(); });
+  $('#btn-cset-preview').addEventListener('click', previewCsetForm);
+  // 主题：自定义主色（只覆盖当前颜色集的 accent）
+  $('#theme-custom-chec').addEventListener('change', () => {
+    if ($('#theme-custom-chec').checked) {
+      saveTheme({ accent: $('#theme-custom-input').value });
+    } else {
+      saveTheme({ accent: '' });
+    }
+  });
+  $('#theme-custom-input').addEventListener('input', () => {
+    if ($('#theme-custom-chec').checked) saveTheme({ accent: $('#theme-custom-input').value });
+  });
+}
+
+function ensureExportDialog() {
+  let d = $('#export-mode-dialog');
+  if (!d) {
+    buildExportDialog();
+    bindExportDialog();
+    $('#export-mode-dialog').dataset.bound = '1';
+    return;
+  }
+  // 静态页面自带的对话框此前一次都不绑（绑定只挂在自愈新建分支）——
+  // 交接/归档/AI生成/导出全部按不动（1.9.3 实测）。幂等补绑。
+  if (!d.dataset.bound) {
+    bindExportDialog();
+    d.dataset.bound = '1';
+  }
+}
+
+function buildExportDialog() {
+  document.body.insertAdjacentHTML('beforeend', '<dialog id="export-mode-dialog">' +
+    '<h3>' + t('exp.title') + '</h3>' +
+    '<div class="preset-row" id="exp-mode-row">' +
+    '<button class="preset-card active" data-mode="normal">' + t('exp.mode_normal') + '</button>' +
+    '<button class="preset-card" data-mode="handover">' + t('exp.mode_handover') + '</button>' +
+    '<button class="preset-card" data-mode="archive">' + t('exp.mode_archive') + '</button>' +
+    '</div>' +
+    '<div class="field-tip" id="exp-desc">' + t('exp.desc_normal') + '</div>' +
+    '<div id="exp-x-options" style="display:none">' +
+    '<div class="exp-ai-row">' +
+    '<button class="pill-btn small ghost" id="btn-exp-ai">' + t('exp.ai_draft') + '</button>' +
+    '<label class="exp-radio"><input type="radio" name="exp-hist" value="full" checked><span>' + t('exp.hist_full') + '</span></label>' +
+    '<label class="exp-radio"><input type="radio" name="exp-hist" value="summary"><span>' + t('exp.hist_summary') + '</span></label>' +
+    '</div>' +
+    '<input class="field" id="exp-ai-req" placeholder="' + t('exp.ai_req_ph') + '" style="margin-bottom:6px">' +
+    '<textarea class="field" id="exp-note" rows="5" placeholder="' + t('exp.note_ph') + '"></textarea>' +
+    '</div>' +
+    '<div class="dialog-btns">' +
+    '<button class="pill-btn small ghost" onclick="this.closest(\'dialog\').close()">' + t('common.cancel') + '</button>' +
+    '<button class="pill-btn small" id="btn-exp-go">' + t('exp.go') + '</button>' +
+    '</div></dialog>');
+  bindExportDialog();
+}
+
+function openExportDialog(agentId) {
+  ensureExportDialog();
+  expState.agentId = agentId;
+  expState.mode = 'normal';
+  $$('#exp-mode-row .preset-card').forEach((c) => c.classList.toggle('active', c.dataset.mode === 'normal'));
+  $('#exp-desc').textContent = t(EXP_DESC.normal);
+  $('#exp-x-options').style.display = 'none';
+  $('#exp-note').value = '';
+  if ($('#exp-ai-req')) $('#exp-ai-req').value = '';
+  $('#export-mode-dialog').showModal();
+}
+
+function bindExportDialog() {
+$$('#exp-mode-row .preset-card').forEach((card) => {
+  card.addEventListener('click', () => {
+    $$('#exp-mode-row .preset-card').forEach((c) => c.classList.remove('active'));
+    card.classList.add('active');
+    expState.mode = card.dataset.mode;
+    $('#exp-desc').textContent = t(EXP_DESC[expState.mode]);
+    $('#exp-x-options').style.display = expState.mode === 'normal' ? 'none' : '';
+    $('#exp-note').value = '';
+  });
+});
+$('#btn-exp-ai').addEventListener('click', async () => {
+  const btn = $('#btn-exp-ai');
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = t('exp.ai_working');
+  try {
+    const r = await api('/api/agents/draft', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agentId: expState.agentId, kind: expState.mode, req: (($('#exp-ai-req') || {}).value || '').trim() }),
+    });
+    $('#exp-note').value = r.draft || '';
+  } catch (err) { alert(err.message); } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+});
+$('#btn-exp-go').addEventListener('click', async () => {
+  const base = (typeof apiBase === 'function') ? apiBase() : ''; // base 是各 handler 的局部量，这里也要自带
+  const payload = { agentId: expState.agentId, mode: expState.mode };
+  if (expState.mode !== 'normal') {
+    payload.note = $('#exp-note').value.trim();
+    if (!payload.note) { alert(t('exp.need_note')); return; }
+    payload.includeHistory = (document.querySelector('input[name="exp-hist"]:checked') || {}).value !== 'summary';
+  }
+  const btn = $('#btn-exp-go');
+  btn.disabled = true;
+  try {
+    const res = await fetch(base + '/api/agents/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const j = await res.json().catch(() => ({}));
+      throw new Error(j.error || 'HTTP ' + res.status);
+    }
+    const cd = res.headers.get('Content-Disposition') || '';
+    const fname = (cd.match(/filename="([^"]+)"/) || [])[1] || 'rincy-agent.tar';
+    const blob = await res.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = fname;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    $('#export-mode-dialog').close();
+  } catch (err) { alert(err.message); } finally { btn.disabled = false; }
+});
+}
+
 async function reloadSettings() {
   const { settings } = await api('/api/settings');
   state.settings = settings;
