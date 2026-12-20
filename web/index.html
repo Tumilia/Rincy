@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Rincy</title>
-<link rel="stylesheet" href="/style.css?v=2.0.0-snapshot13">
+<link rel="stylesheet" href="/style.css?v=2.0.0-snapshot14">
 </head>
 <body>
 <div class="app" id="app">
@@ -389,6 +389,13 @@
         <label><span data-i18n="theme.var.border2">深边框</span><input type="color" id="cset-border-medium"></label>
         <label><span data-i18n="theme.var.accent">主色</span><input type="color" id="cset-accent"></label>
       </div>
+      <div class="sett-title" style="margin-top:10px;" data-i18n="theme.src_title">颜色集源代码（改完点「应用源码」联动上方，再保存）</div>
+      <textarea class="catch-input" id="cset-src" rows="9" spellcheck="false" style="font-family:ui-monospace,monospace; font-size:12px; line-height:1.5; resize:vertical;"></textarea>
+      <div class="dialog-btns" style="justify-content:flex-start; gap:8px;">
+        <button class="pill-btn small ghost" id="btn-cset-src-copy" data-i18n="theme.src_copy">复制</button>
+        <button class="pill-btn small ghost" id="btn-cset-src-apply" data-i18n="theme.src_apply">应用源码</button>
+        <span class="saved-hint" id="cset-src-hint"></span>
+      </div>
       <div class="dialog-btns">
         <button class="pill-btn" id="cset-cancel" data-i18n="theme.custom_cancel">取消</button>
         <button class="pill-btn primary" id="cset-save" data-i18n="theme.custom_save">保存</button>
@@ -451,9 +458,13 @@
   <div class="sett-section" data-zone="theme">
     <div class="sett-title" data-i18n="settings.css_theme">CSS 主题</div>
     <div class="field-tip" data-i18n="settings.css_theme_tip">CSS 是强大的语言：布局、字体、圆角、间距、动画、毛玻璃都行——内置六款示范（紧凑/衬线/毛玻璃/终端/大圆角/阅读）就是证明；8 个核心颜色变量归颜色集，其余随便改。</div>
-    <select class="pill-select" id="sel-css-theme"></select>
-    <div style="margin-top:8px;">
+    <div style="display:flex; gap:8px; align-items:center;">
+      <select class="pill-select" id="sel-css-theme" style="flex:1"></select>
+      <button class="pill-btn small ghost" id="btn-theme-del" data-i18n="common.delete">删除</button>
+    </div>
+    <div style="margin-top:8px; display:flex; gap:8px;">
       <button class="pill-btn small ghost" id="btn-import-theme" data-i18n="settings.import_theme">导入 .css 主题</button>
+      <button class="pill-btn small ghost" id="btn-res-mgr" data-i18n="resmgr.title">外部资源管理</button>
     </div>
     <input type="file" id="import-theme-file" accept="*/*" style="display:none;">
     <div id="theme-res-box" hidden style="margin-top:10px;">
@@ -482,6 +493,17 @@
 </dialog>
 
 <!-- 导出智能体：普通 / 交接 / 归档 -->
+<dialog id="res-mgr-dialog">
+  <h3 data-i18n="resmgr.title">外部资源管理</h3>
+  <div class="field-tip" data-i18n="resmgr.tip">主题声明的外部资源（字体等）都存在这里；可更换（重新导入同名文件）、删除或添加新资源。</div>
+  <div id="res-mgr-list" style="max-height:40vh; overflow:auto; margin-top:8px;"></div>
+  <div class="dialog-btns">
+    <button class="pill-btn small" id="btn-res-mgr-add" data-i18n="resmgr.add">添加资源</button>
+    <button class="pill-btn small ghost" id="btn-res-mgr-close" data-i18n="common.close">关闭</button>
+  </div>
+  <input type="file" id="res-mgr-file" style="display:none;">
+</dialog>
+
 <dialog id="res-download-dialog">
   <h3 data-i18n="settings.theme_res_confirm_title">确认下载外部资源</h3>
   <div id="res-download-info"></div>
@@ -515,11 +537,11 @@
 </dialog>
 
 <!-- 添加模型：预置模板 + 自定义 -->
-<dialog id="add-model-dialog">
-  <h3 data-i18n="modeldlg.add">添加模型</h3>
+<dialog id="provider-dialog">
+  <h3 id="pd-title" data-i18n="provdlg.add">添加接口</h3>
   <div class="sett-title" data-i18n="modeldlg.template">选一个模板（可再改）</div>
-  <div class="preset-row" id="preset-row">
-    <select class="field" id="am-provider">
+  <div class="preset-row">
+    <select class="field" id="pd-preset">
       <option value="" data-i18n="modeldlg.provider_custom">自定义</option>
       <option value="openrouter" data-base="https://openrouter.ai/api/v1">OpenRouter</option>
       <option value="openai" data-base="https://api.openai.com/v1">OpenAI</option>
@@ -528,12 +550,24 @@
       <option value="deepseek" data-base="https://api.deepseek.com/v1">DeepSeek</option>
       <option value="ollama" data-base="http://127.0.0.1:11434">Ollama</option>
     </select>
+  </div>
+  <input class="catch-input" id="pd-name" placeholder="接口名字（如：DeepSeek 官方）" data-i18n-ph="provdlg.name_ph">
+  <input class="catch-input" id="pd-base" placeholder="接口地址" data-i18n-ph="modeldlg.base_ph">
+  <input class="catch-input" id="pd-key" type="password" placeholder="API 密钥（本地可留空）" data-i18n-ph="modeldlg.key_ph">
+  <div class="dialog-btns">
+    <button class="pill-btn small" id="btn-pd-save" data-i18n="common.save">保存</button>
+    <button class="pill-btn small ghost" onclick="this.closest('dialog').close()" data-i18n="common.cancel">取消</button>
+  </div>
+</dialog>
+
+<dialog id="add-model-dialog">
+  <h3 id="am-title" data-i18n="modeldlg.add">添加模型</h3>
+  <select class="catch-input" id="am-provider-id"></select>
+  <input class="catch-input" id="am-name" placeholder="模型名字（如：我的 DeepSeek）" data-i18n-ph="modeldlg.name_ph">
+  <div class="preset-row">
+    <input class="catch-input" id="am-model" placeholder="模型名" data-i18n-ph="modeldlg.model_ph" list="am-model-list" style="flex:1">
     <button class="pill-btn small ghost" id="btn-am-fetch" data-i18n="modeldlg.fetch">获取可用模型</button>
   </div>
-  <input class="catch-input" id="am-name" placeholder="模型名字（如：我的 DeepSeek）" data-i18n-ph="modeldlg.name_ph">
-  <input class="catch-input" id="am-base" placeholder="接口地址" data-i18n-ph="modeldlg.base_ph">
-  <input class="catch-input" id="am-key" type="password" placeholder="API 密钥（本地可留空）" data-i18n-ph="modeldlg.key_ph">
-  <input class="catch-input" id="am-model" placeholder="模型名" data-i18n-ph="modeldlg.model_ph" list="am-model-list">
   <datalist id="am-model-list"></datalist>
   <div class="dialog-btns">
     <button class="pill-btn small" id="btn-am-save" data-i18n="common.save">保存</button>
@@ -603,7 +637,7 @@ setTimeout(function () {
   if (miss.length) window.__bootErr('内核过旧：缺少 ' + miss.join(', ') + '。请更新「系统 WebView」或系统。Engine too old: missing ' + miss.join(', ') + ' — update your system WebView or OS.');
 }, 300);
 </script>
-<script>window.__RINCY_PAYLOAD_VERSION__ = "1.17.2";</script>
-<script src="/app.js?v=2.0.0-snapshot13"></script>
+<script>window.__RINCY_PAYLOAD_VERSION__ = ((document.querySelector('link[href*="style.css?v="]') || {}).href || '').split('?v=')[1] || 'dev';</script>
+<script src="/app.js?v=2.0.0-snapshot14"></script>
 </body>
 </html>

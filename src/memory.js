@@ -187,6 +187,17 @@ function lastUserText(agentDir) {
   return '';
 }
 // 重生成：当前回答先登记进自己的版本表 → 摘掉末尾 AI 条目并返回（versions 随行，
+// 编辑最后一条 AI 条目（开场白/半截回复的修订）：成功 true，末尾不是 AI 返回 false
+function editLastAI(agentDir, text) {
+  try {
+    const archive = loadArchive(agentDir);
+    const entries = archive.entries;
+    if (!entries.length || entries[entries.length - 1].kind !== 'ai') return false;
+    entries[entries.length - 1].text = text;
+    saveArchive(agentDir, archive);
+    return true;
+  } catch { return false; }
+}
 // 由调用方经 appendHistory 的 carryVersions 接回下一条回答——版本史跨重生成延续）。
 function popLastAI(agentDir) {
   try {
@@ -422,6 +433,7 @@ function switchVersion(agentDir, n, idx) {
 }
 
 module.exports = {
+  editLastAI,
   readBreakpoint, writeBreakpoint, clearBreakpoint,
   appendHistory, listEntries, parseHistory, lastUserText, popLastAI, popUserAndAfter,
   rebuildMemory, readMemory, clearHistory, switchVersion, updateMidSummary, readMidSummary,

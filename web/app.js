@@ -645,10 +645,12 @@ function renderAgentModel() {
     o.value = ''; o.textContent = t('system.model_empty');
     sel.append(o);
   } else {
+    const provMap = new Map(((state.settings && state.settings.providers) || []).map((p) => [p.id, p]));
     for (const m of models) {
       const o = document.createElement('option');
       o.value = m.id;
-      o.textContent = (m.provider === 'local' ? t('system.local_short') : t('system.cloud_short')) + (m.name || m.model || m.id);
+      const p = provMap.get(m.providerId);
+      o.textContent = (p && p.local ? t('system.local_short') : t('system.cloud_short')) + (m.name || m.model || m.id);
       sel.append(o);
     }
   }
@@ -817,6 +819,26 @@ async function renderCssThemeList() {
   refreshThemeResources();
 }
 
+// 删除自定义 CSS 主题（内置主题不可删）：确认后调 DELETE，当前主题被删则回落
+async function deleteCssTheme() {
+  const sel = $('#sel-css-theme');
+  const name = sel ? sel.value : '';
+  if (!name) return;
+  const opt = sel.selectedOptions[0];
+  if (opt && !opt.textContent.includes('⭐')) { toast(t('settings.css_builtin_nodelete'), { err: true }); return; }
+  if (!confirm(t('settings.css_del_confirm', { name }))) return;
+  try {
+    await api('/api/themes/' + encodeURIComponent(name), { method: 'DELETE' });
+    toast(t('settings.css_del_ok', { name }));
+    const st = (state.settings && state.settings.theme) || {};
+    if (st.css_name === name) {
+      await reloadSettings();
+      applyCssTheme('');
+    }
+    await renderCssThemeList();
+  } catch (e) { toast(t('common.delete_fail', { e: e.message }), { err: true }); }
+}
+
 // ---- 主题外部资源（字体等）----
 // 主题在 CSS 开头用 @rincy-resource 声明需要什么、从哪下载；
 // 这里查一下缺不缺，缺了在设置栏提示，并给「下载」「导入」两个按钮。
@@ -834,6 +856,72 @@ async function refreshThemeResources() {
   if (!missing.length) { box.hidden = true; return; }
   msg.textContent = t('settings.theme_res_missing', { names: missing.map((r) => r.name).join('、') });
   box.hidden = false;
+}
+
+// ── 外部资源管理：列出 / 更换 / 删除 / 添加 ──
+async function openResMgr() {
+  $('#res-mgr-dialog').showModal();
+  await renderResMgrList();
+}
+
+async function renderResMgrList() {
+  const box = $('#res-mgr-list');
+  if (!box) return;
+  box.innerHTML = '';
+  let items = [];
+  try { items = (await api('/api/resources')).resources || []; } catch (e) { box.textContent = e.message; return; }
+  if (!items.length) { box.textContent = t('resmgr.empty'); return; }
+  const fmt = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1024).toFixed(1) + ' KB';
+  for (const r of items) {
+    const row = document.createElement('div');
+    row.className = 'model-item';
+    const info = document.createElement('div');
+    info.className = 'model-info';
+    const nm = document.createElement('div');
+    nm.className = 'model-name';
+    nm.textContent = r.name;
+    const sub = document.createElement('div');
+    sub.className = 'model-sub';
+    sub.textContent = fmt(r.size);
+    info.append(nm, sub);
+    // 更换：导入同名文件覆盖
+    const rep = document.createElement('button');
+    rep.className = 'icon-btn'; rep.style.marginLeft = 'auto'; rep.textContent = '⇄'; rep.title = t('resmgr.replace');
+    rep.addEventListener('click', () => pickResMgrFile(r.name));
+    const del = document.createElement('button');
+    del.className = 'icon-btn'; del.textContent = '×'; del.title = t('common.delete');
+    del.addEventListener('click', async () => {
+      if (!confirm(t('resmgr.del_confirm', { name: r.name }))) return;
+      try {
+        await api('/api/themes/resources/' + encodeURIComponent(r.name), { method: 'DELETE' });
+        toast(t('resmgr.deleted', { name: r.name }));
+        await renderResMgrList();
+        refreshThemeResources();
+      } catch (e) { alert(e.message); }
+    });
+    row.append(info, rep, del);
+    box.append(row);
+  }
+}
+
+// 选文件 → POST import（name 指定目标名：更换同名资源 or 新增）
+function pickResMgrFile(targetName) {
+  const input = $('#res-mgr-file');
+  input.value = '';
+  input.onchange = async () => {
+    const f = input.files && input.files[0];
+    if (!f) return;
+    const fd = new FormData();
+    if (targetName) fd.append('name', targetName);
+    fd.append('file', f, f.name);
+    try {
+      const r = await api('/api/themes/resources/import', { method: 'POST', body: fd });
+      toast(t('resmgr.saved', { name: (r && r.name) || f.name }));
+      await renderResMgrList();
+      refreshThemeResources();
+    } catch (e) { toast(t('resmgr.failed', { msg: e.message }), { err: true }); }
+  };
+  input.click();
 }
 
 // 下载外部资源前先确认：把资源名和下载链接摆出来给用户看（安全考虑）
@@ -961,6 +1049,13 @@ function bindLangAndCssTheme() {
   // 主题换完/导入完都重新看一眼缺不缺资源
   $('#sel-css-theme').addEventListener('change', () => setTimeout(refreshThemeResources, 300));
   $('#btn-import-theme').addEventListener('click', () => $('#import-theme-file').click());
+  $('#btn-theme-del').addEventListener('click', () => deleteCssTheme().catch((e) => alert(e.message)));
+  const resMgrBtn = $('#btn-res-mgr');
+  if (resMgrBtn) resMgrBtn.addEventListener('click', () => openResMgr().catch((e) => alert(e.message)));
+  const resMgrClose = $('#btn-res-mgr-close');
+  if (resMgrClose) resMgrClose.addEventListener('click', () => $('#res-mgr-dialog').close());
+  const resMgrAdd = $('#btn-res-mgr-add');
+  if (resMgrAdd) resMgrAdd.addEventListener('click', () => pickResMgrFile(null));
   $('#btn-theme-res-download').addEventListener('click', downloadThemeResource);
   $('#btn-theme-res-import').addEventListener('click', () => $('#theme-res-file').click());
   $('#theme-res-file').addEventListener('change', (e) => {
@@ -1097,6 +1192,55 @@ function openCsetEditor(cs) {
   }
   $('#cset-editor').classList.add('open');
   $('#cset-editor-title').textContent = cs ? t('theme.custom_edit') : t('theme.custom_new');
+  syncCsetSrcFromForm();
+}
+
+// ── 颜色集源代码框：与上方表单双向联动 ──
+// 表单 → 源码（textarea 未被用户聚焦时才刷新，避免打断编辑）
+function syncCsetSrcFromForm() {
+  const ta = $('#cset-src');
+  if (!ta || document.activeElement === ta) return;
+  const name = ($('#cset-name-input').value || '').trim();
+  const vars = {};
+  for (const [k] of COLOR_VAR_LABELS) {
+    const input = $('#cset-' + k.slice(2));
+    vars[k] = input && input.value ? input.value : '#888888';
+  }
+  const obj = { name, vars };
+  if (editingCsetId) obj.id = editingCsetId;
+  ta.value = JSON.stringify(obj, null, 2);
+}
+
+// 源码 → 表单：解析成功写回颜色输入与名称；失败报错不动
+function applyCsetSrc() {
+  const ta = $('#cset-src');
+  const hint = $('#cset-src-hint');
+  let obj = null;
+  try { obj = JSON.parse(ta.value); } catch (e) { hint.textContent = t('theme.src_bad_json'); return false; }
+  if (!obj || typeof obj !== 'object' || !obj.vars || typeof obj.vars !== 'object') {
+    hint.textContent = t('theme.src_bad_shape'); return false;
+  }
+  if (obj.name) $('#cset-name-input').value = String(obj.name).slice(0, 24);
+  for (const [k] of COLOR_VAR_LABELS) {
+    const input = $('#cset-' + k.slice(2));
+    if (!input) continue;
+    const v = obj.vars[k];
+    input.value = (typeof v === 'string' && v.trim()) ? v.trim() : '#888888';
+  }
+  // 颜色输入只认 #rrggbb：非法值浏览器会拒绝并保留原值，如实反映到源码框
+  hint.textContent = t('theme.src_applied');
+  clearTimeout(hint._t); hint._t = setTimeout(() => { hint.textContent = ''; }, 2000);
+  syncCsetSrcFromForm();
+  return true;
+}
+
+function copyCsetSrc() {
+  const ta = $('#cset-src');
+  const hint = $('#cset-src-hint');
+  const done = () => { hint.textContent = t('common.copied'); clearTimeout(hint._t); hint._t = setTimeout(() => { hint.textContent = ''; }, 1500); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(ta.value).then(done).catch(() => { ta.select(); document.execCommand('copy'); done(); });
+  } else { ta.select(); document.execCommand('copy'); done(); }
 }
 
 function closeCsetEditor() {
@@ -1265,100 +1409,185 @@ function bindEngineDialog() {
 function renderModelList() {
   const box = $('#model-list');
   box.innerHTML = '';
+  const provs = (state.settings && state.settings.providers) || [];
   const models = (state.settings && state.settings.models) || [];
-  if (!models.length) {
+  if (!provs.length) {
     const empty = document.createElement('div');
     empty.className = 'model-empty';
     empty.textContent = t('models.empty');
     box.append(empty);
-    return;
   }
-  for (const m of models) {
-    const row = document.createElement('div');
-    row.className = 'model-item';
+  const byId = new Map(provs.map((p) => [p.id, p]));
+  for (const p of provs) {
+    const head = document.createElement('div');
+    head.className = 'model-item prov-head';
     const info = document.createElement('div');
     info.className = 'model-info';
     const nm = document.createElement('div');
     nm.className = 'model-name';
-    nm.textContent = (m.provider === 'local' ? t('system.local') : t('system.cloud')) + ' · ' + (m.name || m.model || t('system.unnamed'));
+    nm.textContent = '🗂 ' + (p.name || t('system.unnamed')) + (p.local ? '（' + t('system.local') + '）' : '');
     const sub = document.createElement('div');
     sub.className = 'model-sub';
-    sub.textContent = m.model || m.baseUrl || '';
+    sub.textContent = p.baseUrl || '';
     info.append(nm, sub);
     const edit = document.createElement('button');
-    edit.className = 'icon-btn';
-    edit.style.marginLeft = 'auto';
-    edit.textContent = '✎';
-    edit.title = t('common.edit');
-    edit.addEventListener('click', () => openEditModelDialog(m));
+    edit.className = 'icon-btn'; edit.style.marginLeft = 'auto'; edit.textContent = '✎'; edit.title = t('common.edit');
+    edit.addEventListener('click', () => openProviderDialog(p));
     const del = document.createElement('button');
-    del.className = 'icon-btn';
-    del.textContent = '×';
-    del.title = t('common.delete');
+    del.className = 'icon-btn'; del.textContent = '×'; del.title = t('common.delete');
     del.addEventListener('click', async () => {
-      if (!confirm(t('common.confirm_delete_model'))) return;
-      await modelDelete(m.id);
+      const n = models.filter((m) => m.providerId === p.id).length;
+      if (!confirm(t('provdlg.del_confirm', { name: p.name || '', n }))) return;
+      try {
+        await api('/api/providers/' + encodeURIComponent(p.id), { method: 'DELETE' });
+        await reloadSettings(); renderModelList(); renderAgentModel();
+      } catch (e) { alert(e.message); }
     });
-    row.append(info, edit, del);
-    box.append(row);
+    head.append(info, edit, del);
+    box.append(head);
+    for (const m of models.filter((m) => m.providerId === p.id)) {
+      const row = document.createElement('div');
+      row.className = 'model-item model-child';
+      const minfo = document.createElement('div');
+      minfo.className = 'model-info';
+      const mnm = document.createElement('div');
+      mnm.className = 'model-name';
+      mnm.textContent = '· ' + (m.name || m.model || t('system.unnamed'));
+      const msub = document.createElement('div');
+      msub.className = 'model-sub';
+      msub.textContent = m.model || '';
+      minfo.append(mnm, msub);
+      const medit = document.createElement('button');
+      medit.className = 'icon-btn'; medit.style.marginLeft = 'auto'; medit.textContent = '✎'; medit.title = t('common.edit');
+      medit.addEventListener('click', () => openEditModelDialog(m));
+      const mdel = document.createElement('button');
+      mdel.className = 'icon-btn'; mdel.textContent = '×'; mdel.title = t('common.delete');
+      mdel.addEventListener('click', async () => {
+        if (!confirm(t('common.confirm_delete_model'))) return;
+        try {
+          await api('/api/models/' + encodeURIComponent(m.id), { method: 'DELETE' });
+          await reloadSettings(); renderModelList(); renderAgentModel();
+        } catch (e) { alert(e.message); }
+      });
+      row.append(minfo, medit, mdel);
+      box.append(row);
+    }
   }
+  // 底部：添加接口 / 添加模型
+  const addRow = document.createElement('div');
+  addRow.style.cssText = 'display:flex; gap:8px; margin-top:8px;';
+  const addProv = document.createElement('button');
+  addProv.className = 'pill-btn small ghost'; addProv.textContent = t('provdlg.add');
+  addProv.addEventListener('click', () => openProviderDialog(null));
+  const addModel = document.createElement('button');
+  addModel.className = 'pill-btn small'; addModel.textContent = t('modeldlg.add');
+  addModel.addEventListener('click', () => openAddModelDialog());
+  addRow.append(addProv, addModel);
+  box.append(addRow);
 }
 
-async function modelDelete(id) {
-  await api(`/api/models/${id}`, { method: 'DELETE' });
+async function reloadSettings() {
   const { settings } = await api('/api/settings');
   state.settings = settings;
-  renderModelList();
-  renderAgentModel();
 }
 
-function fillModelForm({ provider, base, model, name }) {
-  $('#am-base').value = base || $('#am-base').value;
-  $('#am-model').value = model || $('#am-model').value;
-  $('#am-name').value = name || '';
-  $('#am-base').dataset.provider = provider || 'cloud';
+
+ {
+  $('#pd-base').value = base || $('#pd-base').value;
+  $('#pd-name').value = name || $('#pd-name').value;
 }
 
 let amEditId = null; // null = 添加模式；非 null = 正在编辑的模型 id
 
 function openEditModelDialog(m) {
   amEditId = m.id;
-  $('#add-model-dialog h3').textContent = t('modeldlg.edit');
+  $('#am-title').textContent = t('modeldlg.edit');
+  fillProviderSelect(m.providerId);
   $('#am-name').value = m.name || '';
-  $('#am-base').value = m.baseUrl || '';
-  $('#am-key').value = m.apiKey || '';
   $('#am-model').value = m.model || '';
-  $('#am-base').dataset.provider = m.provider || 'cloud';
   $('#add-model-dialog').showModal();
+}
+
+function openAddModelDialog() {
+  amEditId = null;
+  $('#am-title').textContent = t('modeldlg.add');
+  fillProviderSelect(null);
+  $('#am-name').value = ''; $('#am-model').value = ''; $('#am-model-list').innerHTML = '';
+  $('#add-model-dialog').showModal();
+}
+
+// 模型弹窗里的接口下拉：默认选中第一个（或指定项）
+function fillProviderSelect(sel) {
+  const el = $('#am-provider-id');
+  const provs = (state.settings && state.settings.providers) || [];
+  el.innerHTML = '';
+  for (const p of provs) {
+    const o = document.createElement('option');
+    o.value = p.id;
+    o.textContent = (p.name || t('system.unnamed')) + '（' + (p.baseUrl || '') + '）';
+    el.append(o);
+  }
+  el.value = sel || (provs[0] && provs[0].id) || '';
 }
 
 async function saveNewModel() {
   const name = $('#am-name').value.trim();
-  const baseUrl = $('#am-base').value.trim();
-  const apiKey = $('#am-key').value.trim();
+  const providerId = $('#am-provider-id').value;
   const model = $('#am-model').value.trim();
-  if (!baseUrl || !model) { alert(t('common.need_base_model')); return; }
-  const provider = $('#am-base').dataset.provider === 'local' ? 'local' : 'cloud';
+  if (!providerId) { alert(t('provdlg.need_provider')); return; }
+  if (!model) { alert(t('modeldlg.need_model')); return; }
   if (amEditId) {
-    // 编辑已有模型
     await api(`/api/models/${encodeURIComponent(amEditId)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, provider, baseUrl, apiKey, model }),
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, providerId, model }),
     });
   } else {
     await api('/api/models', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, provider, baseUrl, apiKey, model }),
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, providerId, model }),
     });
   }
   amEditId = null;
-  const { settings } = await api('/api/settings');
-  state.settings = settings;
+  await reloadSettings();
   renderModelList();
   renderAgentModel();
   $('#add-model-dialog').close();
+}
+
+// ── 接口（provider）弹窗 ──
+let pdEditId = null;
+function openProviderDialog(p) {
+  pdEditId = p ? p.id : null;
+  $('#pd-title').textContent = p ? t('provdlg.edit') : t('provdlg.add');
+  $('#pd-name').value = p ? (p.name || '') : '';
+  $('#pd-base').value = p ? (p.baseUrl || '') : '';
+  $('#pd-key').value = p ? (p.apiKey || '') : '';
+  $('#pd-preset').value = '';
+  $('#provider-dialog').showModal();
+}
+
+async function saveProvider() {
+  const name = $('#pd-name').value.trim();
+  const baseUrl = $('#pd-base').value.trim();
+  const apiKey = $('#pd-key').value.trim();
+  if (!baseUrl) { alert(t('provdlg.need_base')); return; }
+  try {
+    if (pdEditId) {
+      await api('/api/providers/' + encodeURIComponent(pdEditId), {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, baseUrl, apiKey }),
+      });
+    } else {
+      await api('/api/providers', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, baseUrl, apiKey }),
+      });
+    }
+    pdEditId = null;
+    await reloadSettings();
+    renderModelList(); renderAgentModel();
+    $('#provider-dialog').close();
+  } catch (e) { alert(e.message); }
 }
 
 // 读全局设置到 state，供选模型/主题/模型库用
@@ -1454,6 +1683,14 @@ function bindSettingsDialog() {
   // 主题：自定义颜色集编辑器
   $('#cset-save').addEventListener('click', saveCsetEditor);
   $('#cset-cancel').addEventListener('click', closeCsetEditor);
+  // 源代码框三件事：表单改动 → 源码跟随（未聚焦时）；应用源码 → 写回表单并保存；复制
+  for (const [k] of COLOR_VAR_LABELS) {
+    const input = $('#cset-' + k.slice(2));
+    if (input) input.addEventListener('input', syncCsetSrcFromForm);
+  }
+  $('#cset-name-input').addEventListener('input', syncCsetSrcFromForm);
+  $('#btn-cset-src-copy').addEventListener('click', copyCsetSrc);
+  $('#btn-cset-src-apply').addEventListener('click', () => { if (applyCsetSrc()) saveCsetEditor(); });
   // 主题：自定义主色（只覆盖当前颜色集的 accent）
   $('#theme-custom-chec').addEventListener('change', () => {
     if ($('#theme-custom-chec').checked) {
@@ -1587,12 +1824,9 @@ $('#btn-exp-go').addEventListener('click', async () => {
 
 function bindAddModelDialog() {
   $('#btn-add-model').addEventListener('click', () => {
-    // 打开前用当前选中的模型信息预填（默认用 NVIDIA 模板）
-    amEditId = null;
-    $('#add-model-dialog h3').textContent = t('modeldlg.add');
-    $('#am-key').value = '';
-    fillModelForm({ provider: 'cloud', base: 'https://integrate.api.nvidia.com/v1', model: 'deepseek-ai/deepseek-v4-flash-0731', name: '' });
-    $('#add-model-dialog').showModal();
+    const provs = (state.settings && state.settings.providers) || [];
+    if (provs.length) openAddModelDialog();
+    else openProviderDialog(null); // 还没有任何接口：第一步先建接口
   });
   // 导出智能体（tar，不压缩）
   $('#btn-export-agents').addEventListener('click', async () => {
@@ -1725,24 +1959,24 @@ function bindAddModelDialog() {
     e.target.value = '';
   });
 
-  // ---------- 添加模型 ----------
-  // 提供商选择 → 预填接口地址（全部字段仍可手改）
-  $('#am-provider').addEventListener('change', (e) => {
+  // ---------- 接口 / 模型（两级）----------
+  // 接口弹窗：模板选择 → 预填接口地址（全部字段仍可手改）
+  $('#pd-preset').addEventListener('change', (e) => {
     const opt = e.target.selectedOptions[0];
-    $('#am-base').value = (opt && opt.dataset.base) || '';
-    $('#am-model-list').innerHTML = '';
+    $('#pd-base').value = (opt && opt.dataset.base) || '';
+    if (opt && opt.value && !$('#pd-name').value.trim()) $('#pd-name').value = (opt.textContent || '').trim();
   });
-  // 获取可用模型：服务端代理（绕开 CORS），结果进 datalist 供挑选，也可继续手填
+  $('#btn-pd-save').addEventListener('click', () => saveProvider().catch((err) => alert(err.message)));
+  // 模型弹窗：获取可用模型（用所选接口的地址与密钥，服务端代理绕 CORS）
   $('#btn-am-fetch').addEventListener('click', async () => {
-    const baseUrl = $('#am-base').value.trim();
-    if (!baseUrl) { alert(t('modeldlg.need_base')); return; }
+    const p = (state.settings && state.settings.providers || []).find((x) => x.id === $('#am-provider-id').value);
+    if (!p || !p.baseUrl) { alert(t('provdlg.need_provider')); return; }
     const btn = $('#btn-am-fetch');
     btn.disabled = true;
     try {
       const r = await api('/api/models/fetch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ baseUrl, apiKey: $('#am-key').value.trim() }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ baseUrl: p.baseUrl, apiKey: p.apiKey }),
       });
       const ids = (r && r.models) || [];
       $('#am-model-list').innerHTML = ids.map((m) => '<option value="' + String(m).replace(/"/g, '') + '">').join('');
@@ -1754,6 +1988,7 @@ function bindAddModelDialog() {
 
 // ---------- 重生成 / 改上一条（聊天操作行） ----------
 let editingLast = false;
+let editingAI = false; // 编辑的是最后一条 AI 消息（开场白/半截回复），不是用户消息
 function lastUserBubbleText() {
   const bubbles = $$('#chat-messages .bubble');
   for (let i = bubbles.length - 1; i >= 0; i--) {
@@ -1772,6 +2007,7 @@ function updateChatActions() {
 }
 function cancelEdit() {
   editingLast = false;
+  editingAI = false;
   const hint = $('#edit-hint');
   if (hint) { hint.hidden = true; hint.innerHTML = ''; }
 }
@@ -1793,13 +2029,26 @@ function bindChatActions() {
   if (qtThink) qtThink.addEventListener('click', () => flipFlag('deep_think', !(state.agent && state.agent.thinking && state.agent.thinking.enabled === false)));
   if (qtWeb) qtWeb.addEventListener('click', () => flipFlag('web_search', !!(state.agent && state.agent.websearch && state.agent.websearch.enabled === true)));
   const regen = $('#btn-regen'), editBtn = $('#btn-edit-last'), contBtn = $('#btn-continue');
-  if (regen) regen.addEventListener('click', () => { if (!isReplying(state.currentId)) send({ regenerate: true }); });
+  if (regen) regen.addEventListener('click', () => {
+    if (isReplying(state.currentId)) return;
+    if (!lastUserBubbleText()) return; // 纯开场白（无用户消息）没有「重生成」可言，守卫防吃开场白
+    send({ regenerate: true });
+  });
   if (contBtn) contBtn.addEventListener('click', () => { if (!isReplying(state.currentId)) send({ continue: true }); });
   if (editBtn) editBtn.addEventListener('click', () => {
     if (isReplying(state.currentId)) return;
-    const lastText = lastUserBubbleText();
-    if (!lastText) return;
-    editingLast = true;
+    let lastText = lastUserBubbleText();
+    if (lastText) {
+      editingLast = true; editingAI = false;
+    } else {
+      // 没有用户消息（ST 导入后的纯开场白）：编辑的就是那条 AI 开场白本身
+      const aiBubbles = $$('#chat-messages .bubble.ai');
+      if (!aiBubbles.length) return;
+      const tb = aiBubbles[aiBubbles.length - 1].querySelector('.text');
+      lastText = tb ? tb.textContent : '';
+      if (!lastText) return;
+      editingAI = true; editingLast = false;
+    }
     $('#chat-input').value = lastText;
     const hint = $('#edit-hint');
     hint.hidden = false;
@@ -2181,7 +2430,23 @@ async function send(opts = {}) {
   const regenerate = !!opts.regenerate;
   const continuing = !!opts.continue; // 断点续写：服务端有半截回复，接着生成
   const editing = !!opts.editing || editingLast; // 点过「改上一条」后，下次发送就是替换
+  const aiEdit = editingAI; // 先取值再清标志
   if (!regenerate && !continuing) cancelEdit();
+  if (aiEdit) {
+    // 编辑 AI 消息（开场白）：不生成，直接替换存档里最后一条 AI 条目
+    const t = (opts.message !== undefined) ? String(opts.message) : input.value.trim();
+    if (!t) return;
+    input.value = '';
+    try {
+      await api(`/api/agents/${agentId}/history/edit-ai`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: t }),
+      });
+      const aiBubbles = $$('#chat-messages .bubble.ai');
+      const tb = aiBubbles.length ? aiBubbles[aiBubbles.length - 1].querySelector('.text') : null;
+      if (tb) tb.innerHTML = renderMarkdown(t) || '…';
+    } catch (e) { alert(e.message); }
+    return;
+  }
   const input = $('#chat-input');
   let text = (opts.message !== undefined) ? String(opts.message) : input.value.trim();
   if (regenerate || continuing) text = ''; // 正文由服务端从历史/断点取

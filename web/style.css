@@ -627,3 +627,7 @@ html.bg-on #bg-layer { display: block; }
   background-repeat: inherit; background-position: inherit;
   transform: rotate(var(--bg-angle, 0deg));
 }
+
+/* 模型库两级：接口组头 + 子模型缩进（2.0.0-snapshot14） */
+.prov-head { background: var(--bg-panel); border-radius: 8px; }
+.model-child { padding-left: 18px; }

@@ -230,11 +230,12 @@ async function handleChat(req, res) {
     bpThought = String(bp.thought || '');
     text = '';
   } else if (regenerate) {
-    // 重生成前：登记当前回答进版本表并摘下（versions 随行），新回答生成后接回同一槽位
-    regenCarry = memory.popLastAI(dir);
-    // 去掉末尾的 AI 回复，用最后一条用户消息重新生成（不新增用户消息）
+    // 先验证有用户消息，验证过了才摘旧回答——顺序不能反：
+    // ST 开场白这类「只有 AI 条目」的存档，摘了开场白才发现没法重生成，就再也不回来了。
     text = memory.lastUserText(dir);
     if (!text) { sendJSON(res, 400, { error: L('没有可重生成的内容', 'Nothing to regenerate') }); return; }
+    // 重生成前：登记当前回答进版本表并摘下（versions 随行），新回答生成后接回同一槽位
+    regenCarry = memory.popLastAI(dir);
     // chat.md 裁了，分层记忆（memory.md）必须跟着重建——否则孟婆开着时，
     // 刚裁掉的旧回答仍躺在「近期记忆」里发给模型：上一版的回答阴魂不散。
     // excludeTrailingUser：末尾的用户消息本轮要重新回答，别再进记忆，
@@ -286,14 +287,17 @@ async function handleChat(req, res) {
   };
 
   // 这个对话选用的模型配置（模型库里的某条）
-  let modelConf = config.getAgentModel(meta);
+  let modelConf = config.resolveModelConf(config.getAgentModel(meta));
   // 元灵开箱即用：自己没选模型时自动继承——
   // ① 优先用其它智能体正在用的模型（大家能聊通，它也能）；
   // ② 兜底取模型库里第一个配置完整的。
   // 这样可避免继承到一个用户从没用过、连不通的模型（比如被墙的官方端点）。
   if (!modelConf && isSoul) {
     const models = config.readSettings().models || [];
-    const usable = (m) => m && m.baseUrl && m.model && (m.provider === 'local' || m.apiKey);
+    const usable = (m) => {
+      const r = config.resolveModelConf(m);
+      return r && r.baseUrl && r.model && (r.provider === 'local' || r.apiKey);
+    };
     const referenced = config.listAgents()
       .filter((a) => a.id !== metasoul.METASOUL_ID && a.model_id)
       .map((a) => a.model_id);
@@ -329,9 +333,27 @@ async function handleChat(req, res) {
   }, 15000);
   const stopHeartbeat = () => clearInterval(heartbeat);
   res.on('close', stopHeartbeat);
-  res.on('close', () => { if (!res.writableEnded) flushBp('disconnected'); });
+  res.on('close', () => {
+    if (res.writableEnded) return;
+    // 用户断开（点了停止/切走页面）：产出过正文就立即入档——存档与界面永不分叉，
+    // 之后重生成摘的才是真正的最后一条，不会错删上一轮回答（1.x 时代的老 bug）。
+    // 只有一字未出才留断点走续写。同时掐掉上游：用户都走了，别再烧 token。
+    const partial = ((continuing ? bpFull : '') + prevRoundsFull + roundBuf).trim();
+    if (partial || thoughtText.trim()) {
+      try {
+        memory.appendHistory(dir, meta.name, partial, thoughtText.trim() || undefined,
+          regenerate ? (regenCarry && regenCarry.versions) || [] : undefined);
+        memory.clearBreakpoint(dir);
+      } catch { /* 入档失败不炸连接 */ }
+      resClosed = true;
+      upstreamAbort.abort();
+    } else {
+      flushBp('disconnected');
+    }
+  });
 
   let full = '', thoughtText = '', roundBuf = '', prevRoundsFull = '';
+  let resClosed = false; // 客户端已断开（点了停止）：半截已入档，后续完成路径不再重复入档
   // 断点落盘：主动停止/断连/报错/进程被杀都能恢复。流式期间节流写入（1.2s），
   // 断连与异常路径立即写。断点不进 chat.md——完成后才整条入档，存档永远干净。
   const flushBp = (reason) => {
@@ -593,7 +615,7 @@ async function handleChat(req, res) {
     // ② 回复完成后：AI 回复（连同思考过程）进完整存档，并登记进版本表
     // 续写模式：断点全文 + 续文合成一条完整消息入档，然后清掉断点
     const totalFull = continuing ? bpFull + full : full;
-    if (totalFull.trim() || thoughtText.trim()) {
+    if (!resClosed && (totalFull.trim() || thoughtText.trim())) {
       // 重生成时 carry 接回旧版本：同一槽位的历次回答都留在 chat.json 的 versions 里
       memory.appendHistory(dir, meta.name, totalFull, ((continuing ? bpThought : '') + thoughtText) || undefined,
         regenerate ? (regenCarry && regenCarry.versions) || [] : undefined);
@@ -601,7 +623,17 @@ async function handleChat(req, res) {
     memory.clearBreakpoint(dir);
     send('done', { full: totalFull, applied });
   } catch (e) {
-    flushBp(upstreamAbort.signal.aborted ? 'stopped' : 'error'); // 主动/被动中断都保断点
+    // 产出过正文就一定入档（完整或半截）——存档与界面永不分叉，
+    // 之后重生成摘的才是真正的「最后一条」，绝不会错删上一轮回答。
+    // 只有一字未出才留断点走续写。
+    const partial = ((continuing ? bpFull : '') + prevRoundsFull + roundBuf).trim();
+    if (!resClosed && (partial || thoughtText.trim())) {
+      memory.appendHistory(dir, meta.name, partial, thoughtText.trim() || undefined,
+        regenerate ? (regenCarry && regenCarry.versions) || [] : undefined);
+      memory.clearBreakpoint(dir);
+    } else if (!resClosed) {
+      flushBp(upstreamAbort.signal.aborted ? 'stopped' : 'error');
+    }
     send('error', { message: e.message || L('出了点问题，稍后再试', 'Something went wrong, try again later') });
   }
   stopHeartbeat();
@@ -641,7 +673,9 @@ function isTransientModelErr(e) {
   return /fetch failed|network|ECONN|ETIMEDOUT|socket|timeout|超时|失败|错误|error/i.test(m);
 }
 async function chatResilient(opts, note) {
-  const library = (config.readSettings().models || []).filter((m) => m.baseUrl && m.model);
+  const library = (config.readSettings().models || [])
+    .map((m) => config.resolveModelConf(m))
+    .filter((m) => m && m.baseUrl && m.model);
   const candidates = [opts.modelConf, ...library.filter((m) => m.id !== opts.modelConf.id).slice(0, 2)];
   let lastErr = null;
   for (let ci = 0; ci < candidates.length; ci++) {
@@ -766,6 +800,22 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/themes' && req.method === 'GET') {
       sendJSON(res, 200, { themes: listThemes(), current: (config.readSettings().theme || {}).css_name || '' });
+      return;
+    }
+    const tdm = p.match(/^\/api\/themes\/([^/]+)$/);
+    if (tdm && req.method === 'DELETE') {
+      const name = safeThemeName(decodeURIComponent(tdm[1]));
+      if (!name) { sendJSON(res, 400, { error: '主题名不合法' }); return; }
+      const file = path.join(THEMES_CUSTOM_DIR, name + '.css');
+      if (!fs.existsSync(file)) { sendJSON(res, 400, { error: L('内置主题不可删除', 'Builtin themes cannot be deleted') }); return; }
+      fs.rmSync(file, { force: true });
+      // 资源文件按名字平铺在 resources/ 下、跨主题共享，不随主题删除（别的主题可能还在用）
+      // 当前正在用的被删了就回落到无自定义主题
+      const st = config.readSettings();
+      if ((st.theme || {}).css_name === name) {
+        config.writeSettings({ theme: { ...st.theme, css_name: '' } });
+      }
+      sendJSON(res, 200, { ok: true });
       return;
     }
     if (p === '/api/themes/import' && req.method === 'POST') {
@@ -916,6 +966,34 @@ const server = http.createServer(async (req, res) => {
         }
         sendJSON(res, 400, { error: '下载失败：' + (lastErr || '所有链接都不通') });
       });
+      return;
+    }
+    // 外部资源管理：列出已落盘的资源文件（data/themes/resources/ 平铺）
+    if (p === '/api/resources' && req.method === 'GET') {
+      let out = [];
+      try {
+        out = fs.readdirSync(THEME_RES_DIR)
+          .map((f) => {
+            try {
+              const st = fs.statSync(path.join(THEME_RES_DIR, f));
+              return st.isFile() ? { name: f, size: st.size, mtime: st.mtimeMs } : null;
+            } catch { return null; }
+          })
+          .filter(Boolean)
+          .sort((a, b) => a.name.localeCompare(b.name));
+      } catch { /* 目录不存在就当空 */ }
+      sendJSON(res, 200, { resources: out });
+      return;
+    }
+    const rdm = p.match(/^\/api\/themes\/resources\/([^/]+)$/);
+    if (rdm && req.method === 'DELETE') {
+      // path.basename 防路径穿越；空名拒绝
+      const fname = path.basename(decodeURIComponent(rdm[1]));
+      if (!fname || fname === '.' || fname === '..') { sendJSON(res, 400, { error: '资源名不合法' }); return; }
+      const file = path.join(THEME_RES_DIR, fname);
+      if (!fs.existsSync(file)) { sendJSON(res, 404, { error: L('资源不存在', 'Resource not found') }); return; }
+      fs.rmSync(file, { force: true });
+      sendJSON(res, 200, { ok: true });
       return;
     }
     // 导入资源（不校验文件名是否正确）
@@ -1249,6 +1327,20 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       sendJSON(res, 405, { error: L('方法不支持', 'Method not allowed') });
+      return;
+    }
+    // 编辑最后一条 AI 消息（ST 开场白/半截回复的修订）：POST /api/agents/<id>/history/edit-ai
+    const hea = p.match(/^\/api\/agents\/([^/]+)\/history\/edit-ai$/);
+    if (hea && req.method === 'POST') {
+      let eb = {}; try { eb = JSON.parse(await readBody(req)) || {}; } catch { /* 空体按无处理 */ }
+      const etext = String(eb.text || '').replace(/^\s+|\s+$/g, '');
+      if (!etext) { sendJSON(res, 400, { error: L('消息不能为空', 'Message is empty') }); return; }
+      const edir = config.agentDir(hea[1]);
+      if (!fs.existsSync(path.join(edir, 'agent.json'))) { sendJSON(res, 404, { error: L('找不到这个智能体', 'Agent not found') }); return; }
+      const ok = memory.editLastAI(edir, etext);
+      if (!ok) { sendJSON(res, 400, { error: L('没有可编辑的 AI 消息', 'No AI message to edit') }); return; }
+      memory.rebuildMemory(edir, config.readAgent(hea[1]));
+      sendJSON(res, 200, { ok: true, full: etext });
       return;
     }
     // 头像（PNG 角色卡导入时落的图）：GET /api/agents/<id>/avatar
@@ -1595,6 +1687,27 @@ const server = http.createServer(async (req, res) => {
         sendJSON(res, 200, { ok: true, settings: config.writeSettings(body || {}) });
         return;
       }
+    }
+    // ── 接口（provider）两级管理 ──
+    if (p === '/api/providers' && req.method === 'POST') {
+      let body;
+      try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
+      try { const pr = config.addProvider(body || {}); sendJSON(res, 200, { ok: true, provider: pr }); }
+      catch (e) { sendJSON(res, 400, { error: e.message }); }
+      return;
+    }
+    const prm = p.match(/^\/api\/providers\/([^/]+)$/);
+    if (prm && (req.method === 'PUT' || req.method === 'PATCH')) {
+      let body;
+      try { body = JSON.parse(await readBody(req)); } catch { sendJSON(res, 400, { error: L('请求格式不对', 'Bad request') }); return; }
+      try { const pr = config.updateProvider(decodeURIComponent(prm[1]), body || {}); sendJSON(res, 200, { ok: true, provider: pr }); }
+      catch (e) { sendJSON(res, 404, { error: e.message }); }
+      return;
+    }
+    if (prm && req.method === 'DELETE') {
+      try { config.deleteProvider(decodeURIComponent(prm[1])); sendJSON(res, 200, { ok: true }); }
+      catch (e) { sendJSON(res, 404, { error: e.message }); }
+      return;
     }
     if (p === '/api/models/fetch' && req.method === 'POST') {
       // 拉取提供商的可用模型列表：OpenAI 兼容走 GET {base}/models，

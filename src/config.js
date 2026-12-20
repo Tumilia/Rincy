@@ -586,15 +586,36 @@ function normalizeSettings(raw) {
   if (Array.isArray(raw.models) && raw.models.length) {
     s.models = raw.models
       .filter((m) => m && typeof m === 'object')
-      .map((m) => ({
-        id: String(m.id || 'model-' + Math.random().toString(36).slice(2, 8)),
-        name: String(m.name || '').slice(0, 40) || '模型',
-        provider: m.provider === 'local' ? 'local' : 'cloud',
-        baseUrl: String(m.baseUrl || '').trim(),
-        apiKey: String(m.apiKey || ''),
-        model: String(m.model || ''),
-      }))
-      .filter((m) => m.baseUrl || m.model);
+      .map((m) => (m.providerId !== undefined
+        // 两级形状：接口 id + 模型名，不再自带地址密钥
+        ? {
+            id: String(m.id || 'model-' + Math.random().toString(36).slice(2, 8)),
+            name: String(m.name || '').slice(0, 40) || '模型',
+            providerId: String(m.providerId || '').trim(),
+            model: String(m.model || ''),
+          }
+        // 旧扁平形状：原样保留（启动时的一次性迁移会把它收进接口）
+        : {
+            id: String(m.id || 'model-' + Math.random().toString(36).slice(2, 8)),
+            name: String(m.name || '').slice(0, 40) || '模型',
+            provider: m.provider === 'local' ? 'local' : 'cloud',
+            baseUrl: String(m.baseUrl || '').trim(),
+            apiKey: String(m.apiKey || ''),
+            model: String(m.model || ''),
+          }))
+      .filter((m) => m.providerId || m.baseUrl || m.model);
+  }
+  // 接口（provider）列表：两级模型管理的上层
+  if (Array.isArray(raw.providers)) {
+    s.providers = raw.providers
+      .filter((p) => p && typeof p === 'object')
+      .map((p) => ({
+        id: String(p.id || 'prov-' + Math.random().toString(36).slice(2, 8)),
+        name: String(p.name || '').slice(0, 40) || '接口',
+        baseUrl: String(p.baseUrl || '').trim(),
+        apiKey: String(p.apiKey || ''),
+        local: p.local === true,
+      }));
   }
   return s;
 }
@@ -630,10 +651,12 @@ function writeSettings(patch) {
       try { fs.copyFileSync(BACKUP_SETTINGS_FILE, SETTINGS_FILE); } catch { /* 尽力而为 */ }
     }
   } catch { /* 备份失败不阻塞主流程 */ }
-  const next = { theme: cur.theme, language: cur.language, models: cur.models, search: cur.search, background: cur.background };
+  const next = { theme: cur.theme, language: cur.language, providers: cur.providers || [], models: cur.models, search: cur.search, background: cur.background };
   if (patch && patch.theme) next.theme = normalizeSettings({ ...cur, theme: { ...cur.theme, ...patch.theme } }).theme;
   if (patch && patch.language) next.language = String(patch.language);
   if (Array.isArray(patch?.models)) next.models = patch.models;
+  if (Array.isArray(patch?.providers)) next.providers = patch.providers;
+  else if (patch && patch.models) next.providers = normalizeSettings({ models: next.models, providers: next.providers }).providers || [];
   if (patch && patch.search) next.search = sanitizeSearch({ ...(cur.search || {}), ...patch.search });
   if (patch && patch.background) next.background = sanitizeBackground({ ...(cur.background || {}), ...patch.background });
   fs.mkdirSync(path.dirname(SETTINGS_FILE), { recursive: true });
@@ -648,19 +671,77 @@ function writeSettings(patch) {
 }
 
 // 模型库 CRUD
-function addModel({ name, provider, baseUrl, apiKey, model }) {
+function addModel({ name, providerId, provider, baseUrl, apiKey, model }) {
+  const s = readSettings();
+  // 两级制：模型挂在接口下；带旧字段（baseUrl/apiKey）的调用自动落到一个接口里
+  let pid = String(providerId || '').trim();
+  let prov = (s.providers || []).find((p) => p.id === pid);
+  if (!prov && (baseUrl || apiKey)) {
+    prov = addProvider({ name: provider === 'local' ? '本地接口' : '云端接口', baseUrl, apiKey, local: provider === 'local' });
+    pid = prov.id;
+  }
+  if (!prov) prov = (s.providers || [])[0];
+  if (!prov) prov = addProvider({ name: '云端接口', baseUrl: String(baseUrl || '').trim(), apiKey: String(apiKey || '').trim() });
   const meta = {
     id: 'model-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     name: String(name || '').trim(),
-    provider: provider === 'local' ? 'local' : 'cloud',
-    baseUrl: String(baseUrl || '').trim(),
-    apiKey: String(apiKey || '').trim(),
+    providerId: prov.id,
     model: String(model || '').trim(),
   };
-  const s = readSettings();
   s.models.push(meta);
   writeSettings({ models: s.models });
   return meta;
+}
+
+// ── 接口（provider）CRUD：两级模型管理的上层 ──
+function addProvider({ name, baseUrl, apiKey, local }) {
+  const s = readSettings();
+  if (!Array.isArray(s.providers)) s.providers = [];
+  const meta = {
+    id: 'prov-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    name: String(name || '').trim() || '接口',
+    baseUrl: String(baseUrl || '').trim(),
+    apiKey: String(apiKey || '').trim(),
+    local: local === true,
+  };
+  s.providers.push(meta);
+  writeSettings({ providers: s.providers });
+  return meta;
+}
+
+function updateProvider(id, patch) {
+  const s = readSettings();
+  const p = (s.providers || []).find((x) => x.id === id);
+  if (!p) throw new Error('接口不存在');
+  if (patch && typeof patch === 'object') {
+    if (patch.name !== undefined) p.name = String(patch.name).trim() || p.name;
+    if (patch.baseUrl !== undefined) p.baseUrl = String(patch.baseUrl).trim();
+    if (patch.apiKey !== undefined) p.apiKey = String(patch.apiKey).trim();
+    if (patch.local !== undefined) p.local = patch.local === true;
+  }
+  writeSettings({ providers: s.providers });
+  return p;
+}
+
+function deleteProvider(id) {
+  const s = readSettings();
+  const before = (s.providers || []).length;
+  s.providers = (s.providers || []).filter((x) => x.id !== id);
+  if (s.providers.length === before) throw new Error('接口不存在');
+  // 级联：接口下的模型一并删除；引用这些模型的智能体回到自动选择
+  const gone = new Set((s.models || []).filter((m) => m.providerId === id).map((m) => m.id));
+  s.models = (s.models || []).filter((m) => m.providerId !== id);
+  writeSettings({ providers: s.providers, models: s.models });
+  for (const d of listAgents()) {
+    if (d.model_id && gone.has(d.model_id)) {
+      try { const meta = readAgent(d.id); if (meta) { meta.model_id = ''; writeAgent(d.id, meta); } } catch { /* 尽力而为 */ }
+    }
+  }
+  return true;
+}
+
+function providerById(id) {
+  return (readSettings().providers || []).find((p) => p.id === id) || null;
 }
 
 function deleteModel(id) {
@@ -683,18 +764,32 @@ function updateModel(id, patch) {
   const next = {
     id: cur.id,
     name: String(patch?.name ?? cur.name ?? '').trim(),
-    provider: patch?.provider === 'local' ? 'local' : (patch?.provider ? 'cloud' : cur.provider),
-    baseUrl: String(patch?.baseUrl ?? cur.baseUrl ?? '').trim(),
-    apiKey: String(patch?.apiKey ?? cur.apiKey ?? '').trim(),
+    providerId: String(patch?.providerId ?? cur.providerId ?? '').trim(),
     model: String(patch?.model ?? cur.model ?? '').trim(),
   };
-  if (!next.baseUrl || !next.model) throw new Error('接口地址和模型名必填');
+  if (!next.providerId || !(readSettings().providers || []).some((p) => p.id === next.providerId)) {
+    throw new Error('请先选择一个接口');
+  }
+  if (!next.model) throw new Error('模型名必填');
   s.models[idx] = next;
   writeSettings({ models: s.models });
   return next;
 }
 
 // 查某个智能体当前应使用的模型配置；找不到返回 null
+// 两级制模型解析：模型挂在接口下——把接口的地址/密钥/本地标记展平进模型对象，
+// adapter 与一切旧消费方继续读 m.baseUrl/m.apiKey/m.provider，全程无感。
+// 接口已被删的模型解析为 null（不可用）。
+function resolveModelConf(m) {
+  if (!m) return m;
+  if (m.providerId !== undefined) {
+    const p = (readSettings().providers || []).find((x) => x.id === m.providerId);
+    if (!p) return null;
+    return { ...m, provider: p.local ? 'local' : 'cloud', baseUrl: p.baseUrl, apiKey: p.apiKey };
+  }
+  return m; // 旧扁平形状原样通过
+}
+
 function getAgentModel(meta) {
   const settings = readSettings();
   if (!meta?.model_id) return null;
@@ -807,6 +902,7 @@ async function importAgents(tarBuffer) {
 }
 
 module.exports = { capturePersona, logPersonaChanges, PERSONA_FILES, migrateLegacyPrompts,
+  addProvider, updateProvider, deleteProvider, providerById, resolveModelConf,
   WORLD_TEMPLATE, worldFile, readWorld, writeWorld, isUntouchedWorld,
   readUsage, addUsage,
   PARAM_DEFS, clampParams, paramsBlock,
@@ -819,4 +915,28 @@ module.exports = { capturePersona, logPersonaChanges, PERSONA_FILES, migrateLega
 
 // 元灵（MetaSoul）：内置智能体，启动即确保存在、身份字段强制归位（详见 metasoul.js）
 // 放在 exports 之后调用并把自身传入，避免循环依赖
+
+// ── 一次性迁移：旧的扁平模型（每条自带 baseUrl/apiKey）→ 两级（接口 → 模型）──
+// 按 (baseUrl|apiKey) 分组成接口；模型挂到接口下，删掉冗余字段。
+try {
+  const s0 = readSettings();
+  const looksFlat = Array.isArray(s0.models) && s0.models.some((m) => m.baseUrl !== undefined || m.provider !== undefined);
+  if (looksFlat) {
+    const byKey = new Map();
+    for (const m of s0.models) {
+      const key = (m.baseUrl || '') + '|' + (m.apiKey || '');
+      if (!byKey.has(key)) {
+        byKey.set(key, {
+          id: 'prov-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + byKey.size,
+          name: (m.provider === 'local' ? '本地接口 ' : '云端接口 ') + (byKey.size + 1),
+          baseUrl: m.baseUrl || '', apiKey: m.apiKey || '', local: m.provider === 'local',
+        });
+      }
+      m.providerId = byKey.get(key).id;
+      delete m.baseUrl; delete m.apiKey; delete m.provider;
+    }
+    writeSettings({ providers: [...byKey.values()], models: s0.models });
+    console.log('[config] 模型库已迁移为 接口→模型 两级制');
+  }
+} catch (e) { console.error('[config] 模型库迁移失败（不阻塞）:', e.message); }
 metasoul.ensureMetasoul(AGENTS_DIR, module.exports);
