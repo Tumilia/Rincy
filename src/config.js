@@ -249,27 +249,12 @@ function writeAgentFiles(meta) {
   fs.writeFileSync(path.join(dir, 'AGENTS.md'), renderAgentsMd(meta), 'utf8');
   fs.writeFileSync(path.join(dir, 'IDENTITY.md'), renderIdentity(meta), 'utf8');
   fs.writeFileSync(path.join(dir, 'agent.json'), JSON.stringify(meta, null, 2), 'utf8');
-  // info.md：给用户看的名片（名字 + 介绍，任意 markdown），不进入提示词。
-  // 只在缺失时生成模板；已存在则完全归用户，永不覆盖。
-  const infoPath = path.join(dir, 'info.md');
-  if (!fs.existsSync(infoPath)) {
-    fs.writeFileSync(infoPath, renderInfoMd(meta), 'utf8');
+  // IDENTITY.md：只在缺失时（建档）写一次，之后永不覆盖——
+  // 表单改名/改简介只更新 agent.json，不回写 identity.md；fork 拷贝来的 identity.md 同样保持原样。
+  const idPath = path.join(dir, 'IDENTITY.md');
+  if (!fs.existsSync(idPath)) {
+    fs.writeFileSync(idPath, renderIdentity(meta), 'utf8');
   }
-}
-
-function renderInfoMd(meta) {
-  return `# ${meta.name || ''}\n\n${meta.description || ''}\n`;
-}
-
-// 读 / 写用户名片（原文照存，不改格式）
-function readAgentInfo(id) {
-  try { return fs.readFileSync(path.join(AGENTS_DIR, id, 'info.md'), 'utf8'); } catch { return ''; }
-}
-function writeAgentInfo(id, md) {
-  const dir = path.join(AGENTS_DIR, id);
-  if (!fs.existsSync(dir)) throw new Error('智能体不存在');
-  fs.writeFileSync(path.join(dir, 'info.md'), String(md || ''), 'utf8');
-  return true;
 }
 
 // WORLD.md —— 世界书 / 知识库（用户自持内容，程序永不重写）。
@@ -455,14 +440,7 @@ function duplicateAgent(id) {
   const next = { ...meta, id: newId, name: newName, createdAt: new Date().toISOString() };
   if (next.builtin) next.builtin = false; // 分身不是内置体：元灵的副本是普通智能体
   fs.writeFileSync(path.join(dstDir, 'agent.json'), JSON.stringify(next, null, 2), 'utf8');
-  // info.md：只更新名字（首个一级标题），介绍原样保留；identity.md 完全不动
-  try {
-    const infoPath = path.join(dstDir, 'info.md');
-    let info = fs.existsSync(infoPath) ? fs.readFileSync(infoPath, 'utf8')
-      : renderInfoMd(meta); // 老档案没有 info.md 就补模板
-    info = info.replace(/^# .*$/m, `# ${newName}`);
-    fs.writeFileSync(infoPath, info, 'utf8');
-  } catch { /* 尽力而为，不影响 fork 主体 */ }
+  // identity.md 由 cpSync 原样拷贝（旧名字旧内容），不在 fork 时重写——新名字只落在 agent.json
   // 分层记忆按新智能体重建（历史完整保留，从同一个"记忆断点"继续）
   memory.rebuildMemory(dstDir, next);
   return next;
@@ -986,7 +964,6 @@ module.exports = { capturePersona, logPersonaChanges, PERSONA_FILES, migrateLega
   createAgent, readAgent, updateAgent, listAgents, deleteAgent, agentDir, exportAgents, importAgents,
   renderSoul, renderAgentsMd, renderIdentity,
   readSettings, writeSettings, addModel, updateModel, deleteModel, getAgentModel, duplicateAgent, bgFilePath, sanitizeBackground,
-  readAgentInfo, writeAgentInfo,
   exportAgentVariant,
   DATA_DIR, AGENTS_DIR, ensureMetasoul: () => metasoul.ensureMetasoul(AGENTS_DIR, module.exports),
 };

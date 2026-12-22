@@ -451,5 +451,5 @@ mdl.cancel = 取消
 mdl.close = 关闭
 fold.actions = 操作
 agent.del_agent = 🗑 删除智能体
-info.title = 介绍（仅你可见）
-info.tip = 存在这个智能体的 info.md 里，不会进入对话提示词；分支时只更新名字，不改动 identity.md。
+dbg.info_title = 信息（仅你可见）
+dbg.info_tip = 改的是智能体资料（agent.json）；identity.md 生成后不再自动重写，分支时也原样拷贝——发给模型的一直是它，这里改不到。

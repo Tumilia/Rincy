@@ -542,12 +542,10 @@ function renderTextFields(agent) {
     if (k in v) el.value = v[k];
   });
   syncPromptPreset(a);
-  // 介绍（info.md）：只给用户看，独立存取
-  const infoEl = $('#tf-info');
-  if (infoEl) {
-    infoEl.value = '';
-    api(`/api/agents/${a.id}/info`).then((d) => { infoEl.value = (d && d.md) || ''; }).catch(() => {});
-  }
+  // 调试屏信息栏：同一份 agent.json 资料（name/description），与设定区输入框保持同步
+  const dn = $('#dbg-name'), dd = $('#dbg-desc');
+  if (dn) dn.value = a.name || '';
+  if (dd) dd.value = a.description || '';
 }
 
 function flashSaved(el) {
@@ -1822,21 +1820,31 @@ function bindSettingsExtras() {
   $('#bg-angle').addEventListener('change', async (e) => {
     await saveBg({ angle: Number(e.target.value) || 0 });
   });
-  // ---------- 介绍（info.md，仅用户可见） ----------
-  const infoEl = $('#tf-info');
-  if (infoEl) {
-    infoEl.addEventListener('blur', async () => {
+  // ---------- 调试屏信息栏（agent.json 的名字/简介，仅给人看） ----------
+  // 与设定区 tf-name/tf-desc 同一份数据：任一处编辑保存后，另一处同步刷新。
+  const bindDbgField = (id, twinSel, field) => {
+    const el = $(id); if (!el) return;
+    el.addEventListener('blur', async () => {
       if (!state.currentId) return;
       try {
-        await api(`/api/agents/${state.currentId}/info`, {
+        const { agent } = await api(`/api/agents/${state.currentId}/text-fields`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ md: infoEl.value }),
+          body: JSON.stringify({ field, value: el.value }),
         });
-        flashSaved(infoEl);
-      } catch (err) { alert(t('common.import_fail', { e: err.message })); }
+        if (agent) {
+          state.agent = agent;
+          state.agents = state.agents.map((x) => (x.id === agent.id ? agent : x)).filter(Boolean);
+          renderAgentList();
+        }
+        const twin = $(twinSel);
+        if (twin && twin !== document.activeElement) twin.value = el.value;
+        flashSaved(el);
+      } catch (err) { alert(err.message); }
     });
-  }
+  };
+  bindDbgField('#dbg-name', '#tf-name', 'name');
+  bindDbgField('#dbg-desc', '#tf-desc', 'description');
   // ---------- 操作栏：删除智能体（元灵隐藏） ----------
   const delBtn = $('#btn-del-agent');
   if (delBtn) {

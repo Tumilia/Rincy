@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Rincy</title>
-<link rel="stylesheet" href="/style.css?v=2.0.0-snapshot20">
+<link rel="stylesheet" href="/style.css?v=2.0.0-snapshot21">
 </head>
 <body>
 <div class="app" id="app">
@@ -71,6 +71,24 @@
       <button class="icon-btn" id="btn-debug-close" title="收起调试" data-i18n-title="chat.debug.close_title">×</button>
     </div>
     <div class="debug-body">
+
+      <!-- 信息（给人看的名片，编辑的是 agent.json；identity.md 才会发给模型） -->
+      <details class="fold" open>
+        <summary data-i18n="dbg.info_title">信息（仅你可见）</summary>
+        <div class="fold-inner">
+          <div class="field">
+            <label class="field-label" for="dbg-name" data-i18n="identity.name">名字</label>
+            <input class="catch-input" id="dbg-name" placeholder="它的名字">
+            <span class="saved-hint" aria-live="polite"></span>
+          </div>
+          <div class="field">
+            <label class="field-label" for="dbg-desc" data-i18n="identity.desc">一句话简介</label>
+            <input class="catch-input" id="dbg-desc" placeholder="用一句话描述它是谁">
+            <span class="saved-hint" aria-live="polite"></span>
+          </div>
+          <span class="field-tip" data-i18n="dbg.info_tip">改的是智能体资料（agent.json）；identity.md 生成后不再自动重写，分支时也原样拷贝——发给模型的一直是它，这里改不到。</span>
+        </div>
+      </details>
 
       <!-- 基础（默认展开） -->
       <details class="fold" open>
@@ -268,12 +286,6 @@
           <div class="field">
             <label class="field-label" for="tf-soul" data-i18n="identity.soul">详细人设</label>
             <textarea id="tf-soul" data-textfield="soul" rows="4" placeholder="大段角色设定…" data-i18n-ph="identity.soul_ph"></textarea>
-            <span class="saved-hint" aria-live="polite"></span>
-          </div>
-          <div class="field">
-            <label class="field-label" for="tf-info" data-i18n="info.title">介绍（仅你可见）</label>
-            <textarea id="tf-info" rows="4" placeholder="名字和介绍的任意 markdown 文本——只给用户看，模型不会读到"></textarea>
-            <span class="field-tip" data-i18n="info.tip">存在这个智能体的 info.md 里，不会进入对话提示词；分支时只更新名字，不改动 identity.md。</span>
             <span class="saved-hint" aria-live="polite"></span>
           </div>
         </div>
@@ -615,6 +627,6 @@ setTimeout(function () {
 }, 300);
 </script>
 <script>window.__RINCY_PAYLOAD_VERSION__ = ((document.querySelector('link[href*="style.css?v="]') || {}).href || '').split('?v=')[1] || 'dev';</script>
-<script src="/app.js?v=2.0.0-snapshot20"></script>
+<script src="/app.js?v=2.0.0-snapshot21"></script>
 </body>
 </html>
