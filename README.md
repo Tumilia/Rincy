@@ -412,6 +412,6 @@ bash scripts/build/build-dev.sh       # 开发/离线包（含 node_modules）
 
 ---
 
-This is a project of Tumilia.
+This is a project of [Tumilia](LICENSE-TML.md).
 
 **T**r**u**e. **Mi**ni. **Li**bre.
