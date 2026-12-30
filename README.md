@@ -2,7 +2,7 @@
 
 **Rincy — True. Mini. Libre.**
 
-[官网](https://rincy.pages.dev) · [下载](https://github.com/MC2049/Rincy/releases) · [下载 · CodeTrunk](https://repos.codetrunk.eu/mc2049/Rincy/releases) · [下载 · Gitee](https://gitee.com/MC2049/Rincy/releases) · [反馈](https://github.com/MC2049/Rincy/issues) · [讨论](https://github.com/MC2049/Rincy/discussions)
+[官网](https://rincy.pages.dev) · [下载](https://github.com/Tumilia/Rincy/releases) · [下载 · CodeTrunk](https://repos.codetrunk.eu/mc2049/Rincy/releases) · [下载 · Gitee](https://gitee.com/MC2049/Rincy/releases) · [反馈](https://github.com/Tumilia/Rincy/issues) · [讨论](https://github.com/Tumilia/Rincy/discussions)
 
 **用你最顺手的方式，创建属于你的智能体。**
 
@@ -81,7 +81,7 @@ Rincy 是 Rin AI 家族的第一款产品。
 | 平台 | 区域 / 特点 | 地址 |
 | --- | --- | --- |
 | **官网** | 项目主页 | https://rincy.pages.dev |
-| **GitHub** | Global | https://github.com/MC2049/Rincy |
+| **GitHub** | Global | https://github.com/Tumilia/Rincy |
 | **CodeTrunk** | EU / AI-Friendly | https://repos.codetrunk.eu/mc2049/Rincy |
 | **Gitee** | China / 国内加速 | https://gitee.com/MC2049/Rincy |
 
@@ -152,7 +152,7 @@ rincy u                  # 升级到最新版
 
 ```bash
 
-git clone https://github.com/MC2049/Rincy.git
+git clone https://github.com/Tumilia/Rincy.git
 
 cd Rincy
 
@@ -284,9 +284,9 @@ Rincy/
 > 完整对应源码与复现方式见 Rincy-Launcher 仓库的 `SOURCE.md`。
 > 本体（`src/`、`web/`、`lang/`、`themes/`、`scripts/`）为独立实现，MIT 许可。
 
-已发布，下载 APK 直接安装（启动器源码在 [Rincy-launcher](https://github.com/MC2049/Rincy-launcher)）：
+已发布，下载 APK 直接安装（启动器源码在 [Rincy-launcher](https://github.com/Tumilia/Rincy-launcher)）：
 
-- [Releases · GitHub](https://github.com/MC2049/Rincy/releases)
+- [Releases · GitHub](https://github.com/Tumilia/Rincy/releases)
 - [Releases · CodeTrunk](https://repos.codetrunk.eu/mc2049/Rincy/releases)
 - [Releases · Gitee](https://gitee.com/MC2049/Rincy/releases)
 
@@ -340,7 +340,7 @@ Rincy 只对自己 UI 层的内容负责：不预置违法角色、不内置违�
 
 本项目核心代码（src/、web/、lang/、themes/、scripts/）采用 MIT License。
 
-Android 启动器已拆分为独立仓库 [Rincy-launcher](https://github.com/MC2049/Rincy-Launcher)：
+Android 启动器已拆分为独立仓库 [Rincy-launcher](https://github.com/Tumilia/Rincy-Launcher)：
 因为使用了 Termux（GPLv3）的代码和 bootstrap 包，启动器采用 GPLv3，详见其仓库内的 LICENSE。
 
 **启动器对应源码的可复现声明**（GPLv3 §6）：完整对应源码 =
@@ -397,7 +397,7 @@ Rin 同时是个递归缩写（GNU 式：GNU = GNU's Not Unix）：
 | --- | --- | --- |
 | npm 包 | [`rincy`](https://www.npmjs.com/package/rincy) | `npm i -g rincy`，带 `rincy` 命令（start / update / version） |
 | 本体（payload） | `rincy-payload-x.y.z.zip` | 源码包：src/ web/ lang/ themes/ + package.json。桌面端解压后 `node src/server.js`，Android 端由启动器解压到私有目录运行 |
-| Android 启动器 | `rincy-launcher-vX.Y.Z(-lite)-universal.apk` | [Rincy-launcher](https://github.com/MC2049/Rincy-launcher) 仓库，GPLv3 |
+| Android 启动器 | `rincy-launcher-vX.Y.Z(-lite)-universal.apk` | [Rincy-launcher](https://github.com/Tumilia/Rincy-launcher) 仓库，GPLv3 |
 | 桌面启动器包 | `scripts/build/` 产物 | Linux/macOS（`start.sh`）/ Windows（`start.bat`），源码 + 启动脚本，不含 node_modules |
 
 桌面启动器首次运行会自动安装两个依赖（`busboy`、`tar`，约 4MB，**需要联网一次**），之后可完全离线使用。桌面/Android 均用 `RINCY_PORT` 改端口（桌面默认 3000，Android 启动器默认 4780）。

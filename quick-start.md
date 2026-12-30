@@ -18,7 +18,7 @@
 
 ### 1. 下载安装包
 
-用浏览器打开 **https://github.com/MC2049/Rincy/releases**
+用浏览器打开 **https://github.com/Tumilia/Rincy/releases**
 
 找到最新的 `launcher-vX.Y.Z` 版本，下载里面**不带 lite 字样**的 APK：
 
@@ -88,7 +88,7 @@ Rincy 本身免费，但它需要连接一个"大脑"（模型）才能说话。
 
 ### 2. 下载 Rincy 本体
 
-1. 打开 **https://github.com/MC2049/Rincy/releases**
+1. 打开 **https://github.com/Tumilia/Rincy/releases**
 2. 找到最新的 `vX.Y.Z` 版本，下载 `rincy-payload-x.y.z.zip`。
 3. 解压到一个你好找的地方，比如桌面。
 
